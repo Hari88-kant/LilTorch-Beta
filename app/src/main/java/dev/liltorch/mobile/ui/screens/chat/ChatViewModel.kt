@@ -1,10 +1,14 @@
 package dev.liltorch.mobile.ui.screens.chat
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.liltorch.mobile.LilTorchContainer
 import dev.liltorch.mobile.data.local.ConversationEntity
 import dev.liltorch.mobile.data.local.MessageEntity
+import dev.liltorch.mobile.domain.model.AttachmentCategory
+import dev.liltorch.mobile.domain.model.AttachmentStatus
+import dev.liltorch.mobile.domain.model.ChatAttachment
 import dev.liltorch.mobile.domain.model.ChatMessage
 import dev.liltorch.mobile.domain.model.Conversation
 import dev.liltorch.mobile.domain.model.MessageRole
@@ -15,6 +19,7 @@ import dev.liltorch.mobile.domain.runtime.EngineStreamEvent
 import dev.liltorch.mobile.monitor.ThermalAction
 import dev.liltorch.mobile.monitor.ThermalPolicyController
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,6 +68,11 @@ class ChatViewModel(
     private val _errorBanner = MutableStateFlow<String?>(null)
     val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
 
+    private val _draftAttachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
+    val draftAttachments: StateFlow<List<ChatAttachment>> = _draftAttachments.asStateFlow()
+
+    private val attachmentJobs = mutableMapOf<String, Job>()
+    private val attachmentCategories = mutableMapOf<String, AttachmentCategory>()
     private var generationJob: Job? = null
 
     init {
@@ -96,6 +106,12 @@ class ChatViewModel(
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
+            val msgs = messageDao.getForConversation(id).map { it.toDomain() }
+            msgs.forEach { msg ->
+                msg.attachments.forEach { att ->
+                    container.attachmentStorage.deleteAttachmentFiles(att)
+                }
+            }
             conversationDao.deleteById(id)
             if (_activeConversationId.value == id) {
                 _activeConversationId.value = null
@@ -106,6 +122,116 @@ class ChatViewModel(
     fun selectMode(mode: PerformanceMode) {
         viewModelScope.launch {
             container.settingsStore.update { it.copy(performanceMode = mode) }
+        }
+    }
+
+    fun toggleKeepAttachments(keep: Boolean) {
+        viewModelScope.launch {
+            container.settingsStore.update { it.copy(attachments = it.attachments.copy(keepAttachmentsOnDevice = keep)) }
+        }
+    }
+
+    fun addAttachments(uris: List<Uri>, category: AttachmentCategory) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val attachSettings = container.settingsStore.current().attachments
+            val current = _draftAttachments.value
+            val remainingSlots = (attachSettings.maxFilesPerMessage - current.size).coerceAtLeast(0)
+            if (remainingSlots == 0) {
+                _errorBanner.value = "Attachment limit reached (max ${attachSettings.maxFilesPerMessage} files per message)."
+                return@launch
+            }
+            val accepted = uris.take(remainingSlots)
+            if (accepted.size < uris.size) {
+                _errorBanner.value = "Only ${accepted.size} file(s) added (limit: ${attachSettings.maxFilesPerMessage} per message)."
+            }
+            val currentTotalBytes = current.filter { it.status == AttachmentStatus.READY }.sumOf { it.sizeBytes }
+            if (currentTotalBytes >= attachSettings.maxTotalBytes) {
+                _errorBanner.value = "Total attachment size limit reached (${attachSettings.maxTotalSizeMb} MB)."
+                return@launch
+            }
+
+            accepted.forEach { uri ->
+                val id = UUID.randomUUID().toString()
+                val draft = ChatAttachment(
+                    id = id,
+                    sourceUri = uri.toString(),
+                    displayName = "Preparing…",
+                    mimeType = "application/octet-stream",
+                    detectedFormat = category.label.uppercase(),
+                    category = category,
+                    sizeBytes = 0L,
+                    status = AttachmentStatus.QUEUED,
+                    progress = 0.05f,
+                    isTemporary = !attachSettings.keepAttachmentsOnDevice
+                )
+                attachmentCategories[id] = category
+                _draftAttachments.update { it + draft }
+                launchAttachmentProcessing(draft, category)
+            }
+        }
+    }
+
+    fun cancelAttachment(id: String) {
+        attachmentJobs.remove(id)?.cancel()
+    }
+
+    fun retryAttachment(id: String) {
+        val existing = _draftAttachments.value.firstOrNull { it.id == id } ?: return
+        val category = attachmentCategories[id] ?: existing.category
+        attachmentJobs.remove(id)?.cancel()
+        val reset = existing.copy(status = AttachmentStatus.QUEUED, progress = 0.05f, errorMessage = null)
+        updateDraft(reset)
+        launchAttachmentProcessing(reset, category)
+    }
+
+    fun removeAttachment(id: String) {
+        attachmentJobs.remove(id)?.cancel()
+        attachmentCategories.remove(id)
+        val removed = _draftAttachments.value.firstOrNull { it.id == id }
+        _draftAttachments.update { list -> list.filterNot { it.id == id } }
+        if (removed != null) {
+            viewModelScope.launch {
+                container.attachmentStorage.deleteAttachmentFiles(removed)
+            }
+        }
+    }
+
+    private fun launchAttachmentProcessing(draft: ChatAttachment, category: AttachmentCategory) {
+        val job = viewModelScope.launch {
+            val attachSettings = container.settingsStore.current().attachments
+            val result = container.attachmentProcessor.process(
+                draft = draft,
+                requestedCategory = category,
+                settings = attachSettings,
+                keepAttachment = attachSettings.keepAttachmentsOnDevice,
+                onUpdate = { updated -> updateDraft(updated) }
+            )
+            // Enforce aggregate total size across all ready attachments
+            if (result.status == AttachmentStatus.READY) {
+                val totalReady = _draftAttachments.value
+                    .filter { it.status == AttachmentStatus.READY }
+                    .sumOf { it.sizeBytes }
+                if (totalReady > attachSettings.maxTotalBytes) {
+                    container.attachmentStorage.deleteAttachmentFiles(result)
+                    updateDraft(
+                        result.copy(
+                            localPath = null,
+                            thumbnailPath = null,
+                            extractedTextPreview = null,
+                            status = AttachmentStatus.FAILED,
+                            errorMessage = "Exceeds ${attachSettings.maxTotalSizeMb} MB total limit."
+                        )
+                    )
+                }
+            }
+        }
+        attachmentJobs[draft.id] = job
+    }
+
+    private fun updateDraft(updated: ChatAttachment) {
+        _draftAttachments.update { list ->
+            list.map { if (it.id == updated.id) updated else it }
         }
     }
 
@@ -124,7 +250,25 @@ class ChatViewModel(
 
     fun sendMessage(rawText: String) {
         val text = rawText.trim()
-        if (text.isEmpty() || container.coordinator.isGenerating.value) return
+        val drafts = _draftAttachments.value
+        if (drafts.any { it.isActive }) {
+            _errorBanner.value = "Wait for attachments to finish processing or cancel them before sending."
+            return
+        }
+        val readyAttachments = drafts.filter { it.status == AttachmentStatus.READY }
+        if ((text.isEmpty() && readyAttachments.isEmpty()) || container.coordinator.isGenerating.value) return
+
+        val messageText = text.ifEmpty {
+            "Attached ${readyAttachments.size} file(s): ${readyAttachments.joinToString(", ") { it.displayName }}"
+        }
+
+        // Remove failed/cancelled leftover drafts once user sends
+        drafts.filter { it.status != AttachmentStatus.READY }.forEach { leftover ->
+            container.attachmentStorage.deleteAttachmentFiles(leftover)
+        }
+        _draftAttachments.value = emptyList()
+        attachmentCategories.clear()
+        attachmentJobs.clear()
 
         generationJob = viewModelScope.launch {
             _errorBanner.value = null
@@ -135,7 +279,7 @@ class ChatViewModel(
                 conversationDao.upsert(
                     ConversationEntity(
                         id = newId,
-                        title = text.take(40),
+                        title = messageText.take(40),
                         modelId = currentSettings.activeModelId,
                         createdAtMs = now,
                         updatedAtMs = now
@@ -146,7 +290,7 @@ class ChatViewModel(
 
             val existing = messageDao.getForConversation(convId)
             if (existing.isEmpty()) {
-                conversationDao.updateTitle(convId, text.take(42), now)
+                conversationDao.updateTitle(convId, messageText.take(42), now)
             } else {
                 conversationDao.touch(convId, now)
             }
@@ -155,8 +299,9 @@ class ChatViewModel(
                 id = UUID.randomUUID().toString(),
                 conversationId = convId,
                 role = MessageRole.USER,
-                content = text,
-                createdAtMs = now
+                content = messageText,
+                createdAtMs = now,
+                attachments = readyAttachments
             )
             messageDao.upsert(MessageEntity.fromDomain(userMsg))
 
@@ -250,8 +395,12 @@ class ChatViewModel(
 
         val activeConfig = container.inferenceEngine.currentState().config ?: return
         val fullHistory = messageDao.getForConversation(conversationId).map { it.toDomain() }
+        val expandedHistory = fullHistory.map { msg ->
+            if (msg.attachments.isEmpty()) msg
+            else msg.copy(content = ContextBudgetManager.formatMessageWithAttachments(msg))
+        }
         val trimmedHistory = ContextBudgetManager.trimHistory(
-            messages = fullHistory,
+            messages = expandedHistory,
             systemPrompt = currentSettings.sampling.systemPrompt,
             contextLimitTokens = activeConfig.contextSize
         )

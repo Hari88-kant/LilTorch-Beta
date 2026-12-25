@@ -100,4 +100,27 @@ object ContextBudgetManager {
         sb.append("<|im_start|>assistant\n")
         return sb.toString()
     }
+
+    /**
+     * Produces bounded text for a message including validated local attachment metadata and
+     * extracted UTF-8 previews (truncated to keep KV memory safe on 8 GB phones).
+     */
+    fun formatMessageWithAttachments(message: ChatMessage, maxAttachmentChars: Int = 1800): String {
+        if (message.attachments.isEmpty()) return message.content
+        val sb = StringBuilder()
+        sb.append(message.content.trim())
+        var remaining = maxAttachmentChars
+        message.attachments.forEach { att ->
+            sb.append("\n\n[Attached ").append(att.detectedFormat)
+                .append(": ").append(att.displayName)
+                .append(" (").append(att.sizeBytes).append(" bytes)]")
+            val preview = att.extractedTextPreview
+            if (!preview.isNullOrBlank() && remaining > 100) {
+                val slice = preview.take(remaining)
+                sb.append("\n---\n").append(slice).append("\n---")
+                remaining -= slice.length
+            }
+        }
+        return sb.toString().trim()
+    }
 }

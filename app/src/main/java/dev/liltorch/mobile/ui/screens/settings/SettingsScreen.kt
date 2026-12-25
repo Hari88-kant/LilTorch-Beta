@@ -291,6 +291,57 @@ fun SettingsScreen(container: LilTorchContainer) {
             }
         }
 
+        // Attachment Limits & Storage
+        item {
+            GlassCard(contentPadding = 14) {
+                Text("File Attachment Limits", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Attachments stay strictly on-device. No unrestricted storage permission is ever requested.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Max files per message: ${settings.attachments.maxFilesPerMessage}", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.attachments.maxFilesPerMessage.toFloat(),
+                    onValueChange = { v -> updateSettings { it.copy(attachments = it.attachments.copy(maxFilesPerMessage = v.toInt())) } },
+                    valueRange = 1f..10f,
+                    steps = 8
+                )
+                Text("Max single file size: ${settings.attachments.maxSingleFileSizeMb} MB", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.attachments.maxSingleFileSizeMb.toFloat(),
+                    onValueChange = { v -> updateSettings { it.copy(attachments = it.attachments.copy(maxSingleFileSizeMb = v.toInt())) } },
+                    valueRange = 1f..50f
+                )
+                Text("Max total size per message: ${settings.attachments.maxTotalSizeMb} MB", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.attachments.maxTotalSizeMb.toFloat(),
+                    onValueChange = { v -> updateSettings { it.copy(attachments = it.attachments.copy(maxTotalSizeMb = v.toInt())) } },
+                    valueRange = 5f..100f
+                )
+                ToggleRow(
+                    title = "Keep Attachments on Device by Default",
+                    checked = settings.attachments.keepAttachmentsOnDevice,
+                    onCheckedChange = { v -> updateSettings { it.copy(attachments = it.attachments.copy(keepAttachmentsOnDevice = v)) } }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val freed = container.attachmentStorage.clearTempCache()
+                            statusBanner = "Cleared %.2f MB of temporary attachment cache.".format(freed / (1024.0 * 1024.0))
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Clear Temporary Attachment Cache")
+                }
+            }
+        }
+
         // Privacy, Conversations & Diagnostics Export
         item {
             GlassCard(contentPadding = 14) {
@@ -329,13 +380,14 @@ fun SettingsScreen(container: LilTorchContainer) {
         AlertDialog(
             onDismissRequest = { showClearChatsDialog = false },
             title = { Text("Delete All Conversations?") },
-            text = { Text("This permanently deletes all local conversation history from LilTorch.") },
+            text = { Text("This permanently deletes all local conversation history and stored attachments from LilTorch.") },
             confirmButton = {
                 TextButton(onClick = {
                     showClearChatsDialog = false
                     scope.launch {
                         container.database.conversationDao().deleteAll()
-                        statusBanner = "All local conversations deleted."
+                        container.attachmentStorage.clearAllAttachments()
+                        statusBanner = "All local conversations and attachments deleted."
                     }
                 }) {
                     Text("Delete All", color = LilTorchColors.Rose)

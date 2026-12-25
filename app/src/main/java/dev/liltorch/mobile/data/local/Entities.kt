@@ -117,7 +117,8 @@ data class MessageEntity(
     val content: String,
     val createdAtMs: Long,
     val isError: Boolean,
-    val metricsJson: String?
+    val metricsJson: String?,
+    val attachmentsJson: String? = null
 ) {
     fun toDomain(): ChatMessage = ChatMessage(
         id = id,
@@ -127,7 +128,11 @@ data class MessageEntity(
         createdAtMs = createdAtMs,
         isStreaming = false,
         isError = isError,
-        metrics = metricsJson?.let { runCatching { entityJson.decodeFromString<GenerationMetrics>(it) }.getOrNull() }
+        metrics = metricsJson?.let { runCatching { entityJson.decodeFromString<GenerationMetrics>(it) }.getOrNull() },
+        attachments = attachmentsJson?.let {
+            runCatching { entityJson.decodeFromString<List<dev.liltorch.mobile.domain.model.ChatAttachment>>(it) }
+                .getOrDefault(emptyList())
+        } ?: emptyList()
     )
 
     companion object {
@@ -138,7 +143,8 @@ data class MessageEntity(
             content = m.content,
             createdAtMs = m.createdAtMs,
             isError = m.isError,
-            metricsJson = m.metrics?.let { entityJson.encodeToString(it) }
+            metricsJson = m.metrics?.let { entityJson.encodeToString(it) },
+            attachmentsJson = m.attachments.takeIf { it.isNotEmpty() }?.let { entityJson.encodeToString(it) }
         )
     }
 }

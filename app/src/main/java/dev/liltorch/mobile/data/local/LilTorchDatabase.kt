@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         MessageEntity::class,
         BenchmarkEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class LilTorchDatabase : RoomDatabase() {
@@ -22,6 +24,12 @@ abstract class LilTorchDatabase : RoomDatabase() {
     abstract fun benchmarkDao(): BenchmarkDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN attachmentsJson TEXT")
+            }
+        }
+
         @Volatile private var instance: LilTorchDatabase? = null
 
         fun get(context: Context): LilTorchDatabase =
@@ -30,7 +38,11 @@ abstract class LilTorchDatabase : RoomDatabase() {
                     context.applicationContext,
                     LilTorchDatabase::class.java,
                     "liltorch_local.db"
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .build()
+                    .also { instance = it }
             }
     }
 }

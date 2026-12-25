@@ -1,5 +1,8 @@
 package dev.liltorch.mobile.ui.screens.chat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,6 +66,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.liltorch.mobile.data.attachment.FileSignatureValidator
+import dev.liltorch.mobile.domain.model.AttachmentCategory
+import dev.liltorch.mobile.domain.model.AttachmentStatus
 import dev.liltorch.mobile.domain.model.ChatMessage
 import dev.liltorch.mobile.domain.model.MessageRole
 import dev.liltorch.mobile.ui.components.AnimatedProgressCard
@@ -90,12 +96,38 @@ fun ChatScreen(
     val loadState by viewModel.loadState.collectAsState()
     val errorBanner by viewModel.errorBanner.collectAsState()
     val telemetry by viewModel.telemetry.collectAsState()
+    val draftAttachments by viewModel.draftAttachments.collectAsState()
 
     var composerText by remember { mutableStateOf("") }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var editDraft by remember { mutableStateOf("") }
+
+    val filesPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.addAttachments(uris, AttachmentCategory.FILE)
+    }
+
+    val documentsPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.addAttachments(uris, AttachmentCategory.DOCUMENT)
+    }
+
+    val spreadsheetsPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        viewModel.addAttachments(uris, AttachmentCategory.SPREADSHEET)
+    }
+
+    val photosPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        viewModel.addAttachments(uris, AttachmentCategory.PHOTO)
+    }
 
     val listState = rememberLazyListState()
     val reducedMotion = LocalReducedMotion.current
@@ -273,12 +305,28 @@ fun ChatScreen(
             }
         }
 
+        // Draft attachment tray above composer
+        AttachmentTray(
+            attachments = draftAttachments,
+            onCancel = viewModel::cancelAttachment,
+            onRetry = viewModel::retryAttachment,
+            onRemove = viewModel::removeAttachment
+        )
+
         // Composer bar
+        val hasReadyAttachments = draftAttachments.any { it.status == AttachmentStatus.READY }
+        val isProcessingAttachments = draftAttachments.any { it.isActive }
         GlassCard(contentPadding = 6, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom
             ) {
+                ComposerAttachButton(
+                    onClick = { showAttachmentSheet = true },
+                    enabled = !isGenerating,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
                 OutlinedTextField(
                     value = composerText,
                     onValueChange = { composerText = it },
@@ -303,7 +351,7 @@ fun ChatScreen(
                         .clickable {
                             if (isGenerating) {
                                 viewModel.stopGeneration()
-                            } else if (composerText.isNotBlank()) {
+                            } else if (!isProcessingAttachments && (composerText.isNotBlank() || hasReadyAttachments)) {
                                 val prompt = composerText
                                 composerText = ""
                                 viewModel.sendMessage(prompt)
@@ -377,6 +425,23 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    // Attachment Picker Bottom Sheet
+    if (showAttachmentSheet) {
+        AttachmentPickerSheet(
+            settings = settings.attachments,
+            onToggleKeepAttachments = viewModel::toggleKeepAttachments,
+            onPickFiles = { filesPicker.launch(FileSignatureValidator.generalFileMimeTypes) },
+            onPickDocuments = { documentsPicker.launch(FileSignatureValidator.documentMimeTypes) },
+            onPickPhotos = {
+                photosPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onPickSpreadsheets = { spreadsheetsPicker.launch(FileSignatureValidator.spreadsheetMimeTypes) },
+            onDismiss = { showAttachmentSheet = false }
+        )
     }
 
     // Edit & Resend Dialog
@@ -487,7 +552,10 @@ private fun MessageBubble(
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             if (isUser) {
-                Text(text = message.content, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                Column {
+                    MessageAttachmentsRow(attachments = message.attachments)
+                    Text(text = message.content, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                }
             } else {
                 MarkdownText(markdown = message.content)
             }

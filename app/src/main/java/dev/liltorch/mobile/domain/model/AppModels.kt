@@ -65,7 +65,8 @@ data class ChatMessage(
     val createdAtMs: Long,
     val isStreaming: Boolean = false,
     val isError: Boolean = false,
-    val metrics: GenerationMetrics? = null
+    val metrics: GenerationMetrics? = null,
+    val attachments: List<ChatAttachment> = emptyList()
 )
 
 @Serializable

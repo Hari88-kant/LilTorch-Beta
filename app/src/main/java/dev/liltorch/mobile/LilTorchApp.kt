@@ -3,6 +3,8 @@ package dev.liltorch.mobile
 import android.app.Application
 import android.content.ComponentCallbacks2
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.liltorch.mobile.data.attachment.AttachmentProcessor
+import dev.liltorch.mobile.data.attachment.AttachmentStorageManager
 import dev.liltorch.mobile.data.local.LilTorchDatabase
 import dev.liltorch.mobile.data.preferences.SettingsStore
 import dev.liltorch.mobile.data.storage.LocalModelRepository
@@ -33,6 +35,8 @@ class LilTorchContainer(application: Application) {
     val database = LilTorchDatabase.get(application)
     val settingsStore = SettingsStore(application)
     val modelRepository = LocalModelRepository(application, database.modelDao())
+    val attachmentStorage = AttachmentStorageManager(application)
+    val attachmentProcessor = AttachmentProcessor(application, attachmentStorage)
     val adaptiveRuntime = AdaptiveRuntime()
     val inferenceEngine: InferenceEngine = CompositeInferenceEngine(application)
     val telemetryMonitor = ThermalBatteryMonitor(application)
@@ -73,6 +77,7 @@ class LilTorchContainer(application: Application) {
     init {
         telemetryMonitor.startThermalListener()
         appScope.launch(Dispatchers.IO) {
+            attachmentStorage.cleanupStaleTempFiles(settingsStore.current().attachments.tempRetentionHours)
             _hardwareProfile.value = HardwareInspector.inspect(application)
             if (inferenceEngine.isBinaryAvailable()) {
                 _detectedDevices.value = inferenceEngine.listAvailableDevices()

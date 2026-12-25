@@ -152,6 +152,7 @@ data class AppSettings(
     val reducedMotionOverride: Boolean = false,
     val sampling: SamplingSettings = SamplingSettings(),
     val thermalPolicy: ThermalPolicy = ThermalPolicy(),
+    val attachments: AttachmentSettings = AttachmentSettings(),
     // Advanced overrides (only applied when user explicitly enables custom mode)
     val advancedOverrideEnabled: Boolean = false,
     val customCpuThreads: Int = 2,
