@@ -1,5 +1,14 @@
 # LilTorch Mobile — Development Changelog
 
+## v0.3.1-alpha — Composer Text Box Fix, Persistent APK Updates & UI Polish
+- **Fixed chat composer text box & Android 16 IME insets**:
+  - Updated `LilTorchRoot` (`LilTorchNavHost.kt`) to handle edge-to-edge `WindowInsets.ime` cleanly on Android 15/16 (hides bottom `NavigationBar` while keyboard is open, applies `.imePadding()` without double inset gap, and auto-scrolls messages).
+  - Replaced invisible-border `OutlinedTextField` in `ChatScreen.kt` with a clearly visible bordered rounded input container (`BasicTextField` with explicit `onSurface` text color, Periwinkle cursor, focused Indigo/Periwinkle hairline border, multiline growth, and `ImeAction.Send`).
+- **Seamless In-Place APK Updates (No Uninstall Required)**:
+  - Configured `signingConfigs.create("persistent")` in `app/build.gradle.kts` backed by repository secrets (`LILTORCH_KEYSTORE_*`) or local `keystore.properties`, with V1/V2/V3 signing enabled and monotonic CI `versionCode = 10 + GITHUB_RUN_NUMBER`.
+  - Both `app-release.apk` (R8-minified, smaller, recommended) and `app-debug.apk` are now consistently signed and verified via `apksigner` in CI so future builds update directly over the existing installation while preserving chats, models, and settings.
+- **UI Polish**: Refined Stitch-inspired Indigo/Violet user gradient bubbles, hairline-bordered assistant cards with `LilTorch AI` badge, capsule mode selector pills, and flame emblem header.
+
 ## v0.3.0-alpha — Intelligent Workspace, Document & Image Intelligence, Cross-Platform Backends
 - **Baseline checkpoint**: `checkpoint/pre-intelligence-v0.2.0` (`3d532d2` / remote `44c53f7`).
 - **Document Intelligence**: Added bounded offline parsers for PDF (API 35+ `PdfRenderer.Page.getTextContents()` + `LegacyPdfTextExtractor` + `/Encrypt` detection + scanned-page OCR routing), DOCX (headings/paragraphs/tables, macro skip), XLSX (shared strings, formula vs cached value distinction, deterministic `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`/filter/groupBy), CSV/TSV (quote-aware streaming), TXT, and Markdown.

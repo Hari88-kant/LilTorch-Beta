@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -11,6 +14,38 @@ val enableJniBuild: Boolean = providers.gradleProperty("liltorch.enableJniBuild"
     .orElse(false)
     .get()
 
+val ciRunNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+val resolvedVersionCode: Int = providers.gradleProperty("liltorch.versionCode")
+    .map { it.toInt() }
+    .orElse(10 + ciRunNumber)
+    .get()
+
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+val signingStorePath: String? = System.getenv("LILTORCH_KEYSTORE_PATH")
+    ?: keystoreProps.getProperty("storeFile")
+val signingStorePassword: String? = System.getenv("LILTORCH_KEYSTORE_PASSWORD")
+    ?: keystoreProps.getProperty("storePassword")
+val signingKeyAlias: String? = System.getenv("LILTORCH_KEY_ALIAS")
+    ?: keystoreProps.getProperty("keyAlias")
+val signingKeyPassword: String? = System.getenv("LILTORCH_KEY_PASSWORD")
+    ?: keystoreProps.getProperty("keyPassword")
+
+val resolvedKeystoreFile: File? = signingStorePath
+    ?.takeIf { it.isNotBlank() }
+    ?.let { p -> File(p).let { f -> if (f.isAbsolute) f else rootProject.file(p) } }
+
+val hasConsistentSigning: Boolean = resolvedKeystoreFile != null &&
+    resolvedKeystoreFile.exists() &&
+    !signingStorePassword.isNullOrBlank() &&
+    !signingKeyAlias.isNullOrBlank() &&
+    !signingKeyPassword.isNullOrBlank()
+
 android {
     namespace = "dev.liltorch.mobile"
     compileSdk = 36
@@ -19,8 +54,8 @@ android {
         applicationId = "dev.liltorch.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-alpha"
+        versionCode = resolvedVersionCode
+        versionName = "0.3.1-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -63,6 +98,21 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasConsistentSigning) {
+            create("persistent") {
+                storeFile = resolvedKeystoreFile
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
+        }
+    }
+
     if (enableJniBuild) {
         externalNativeBuild {
             cmake {
@@ -77,6 +127,9 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             isDebuggable = true
+            if (hasConsistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
         }
         release {
             isMinifyEnabled = true
@@ -85,8 +138,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Release signing must be configured via local keystore.properties or CI secrets.
-            // Do not commit production signing keys.
+            if (hasConsistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
         }
     }
 

@@ -5,8 +5,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Memory
@@ -18,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import dev.liltorch.mobile.LilTorchContainer
 import dev.liltorch.mobile.ui.screens.chat.ChatScreen
 import dev.liltorch.mobile.ui.screens.chat.ChatViewModel
@@ -66,17 +73,29 @@ fun LilTorchRoot(
     val chatViewModel = remember(container) { ChatViewModel(container) }
     val reducedMotion = LocalReducedMotion.current
 
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val isImeVisible = imeBottomPx > navBottomPx
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (isImeVisible) {
+            WindowInsets.statusBars
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                LilTorchDestination.entries.forEach { dest ->
-                    NavigationBarItem(
-                        selected = dest == current,
-                        onClick = { current = dest },
-                        icon = { Icon(dest.icon, contentDescription = dest.label) },
-                        label = { Text(dest.label, maxLines = 1) }
-                    )
+            if (!isImeVisible) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    LilTorchDestination.entries.forEach { dest ->
+                        NavigationBarItem(
+                            selected = dest == current,
+                            onClick = { current = dest },
+                            icon = { Icon(dest.icon, contentDescription = dest.label) },
+                            label = { Text(dest.label, maxLines = 1) }
+                        )
+                    }
                 }
             }
         }
@@ -85,6 +104,7 @@ fun LilTorchRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
         ) {
             AnimatedContent(
                 targetState = current,

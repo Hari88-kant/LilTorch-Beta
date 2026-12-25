@@ -4,8 +4,8 @@
 }
 -keep class dev.liltorch.mobile.engine.LlamaJniEngine$TokenCallback { *; }
 
-# Keep kotlinx.serialization models
--keepattributes *Annotation*, InnerClasses
+# Keep kotlinx.serialization models & attributes for R8 release builds
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -17,7 +17,9 @@
 -keepclasseswithmembers class dev.liltorch.mobile.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class dev.liltorch.mobile.domain.** { *; }
 
-# Room entities
+# Room entities and DAOs
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }

@@ -1,7 +1,9 @@
 package dev.liltorch.mobile
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.liltorch.mobile.data.security.KeystoreSecretBox
@@ -36,14 +38,15 @@ class LilTorchDeviceTest {
     }
 
     @Test
-    fun launchShowsLilTorchUi() {
-        // Fresh install shows Onboarding ("Welcome to LilTorch"), returning shows Chat ("LilTorch Chat")
+    fun launchShowsLilTorchUiAndVisibleComposer() {
         val hasOnboarding = runCatching {
             composeRule.onNodeWithText("Welcome to LilTorch").assertExists()
             true
         }.getOrDefault(false)
         if (!hasOnboarding) {
-            composeRule.onNodeWithText("LilTorch Chat").assertExists()
+            composeRule.onNodeWithText("LilTorch").assertExists()
+            composeRule.onNodeWithTag("composer_input").performTextInput("Hello LilTorch")
+            composeRule.onNodeWithText("Hello LilTorch").assertExists()
         }
     }
 }

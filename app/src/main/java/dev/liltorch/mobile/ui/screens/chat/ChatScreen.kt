@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +16,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,12 +32,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Refresh
@@ -60,10 +69,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.liltorch.mobile.data.attachment.FileSignatureValidator
@@ -79,6 +94,7 @@ import dev.liltorch.mobile.ui.components.ModeSelectorRow
 import dev.liltorch.mobile.ui.components.StatusPill
 import dev.liltorch.mobile.ui.theme.LilTorchColors
 import dev.liltorch.mobile.ui.theme.LocalReducedMotion
+import dev.liltorch.mobile.ui.theme.LocalSurfaceExtras
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,8 +147,11 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val reducedMotion = LocalReducedMotion.current
+    val surfaceExtras = LocalSurfaceExtras.current
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > WindowInsets.navigationBars.getBottom(density)
 
-    LaunchedEffect(messages.size, streamingText.length) {
+    LaunchedEffect(messages.size, streamingText.length, isImeVisible) {
         val total = messages.size + if (streamingText.isNotEmpty() || isGenerating) 1 else 0
         if (total > 0) {
             if (reducedMotion) listState.scrollToItem(total - 1)
@@ -145,7 +164,7 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         // Header bar
         Row(
@@ -153,24 +172,55 @@ fun ChatScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { showHistorySheet = true }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Outlined.History, contentDescription = "Conversation history")
                 }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Box {
-                    Column(modifier = Modifier.clickable { showModelMenu = true }) {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showModelMenu = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
                         Text(
-                            text = "LilTorch Chat",
+                            text = "LilTorch",
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1
                         )
-                        Text(
-                            text = activeModel?.displayName ?: "No model imported — tap to select",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LilTorchColors.Periwinkle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = activeModel?.displayName ?: "Select model",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LilTorchColors.Periwinkle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.ExpandMore,
+                                contentDescription = "Choose model",
+                                tint = LilTorchColors.Periwinkle,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                     DropdownMenu(expanded = showModelMenu, onDismissRequest = { showModelMenu = false }) {
                         if (models.isEmpty()) {
@@ -316,7 +366,23 @@ fun ChatScreen(
         // Composer bar
         val hasReadyAttachments = draftAttachments.any { it.status == AttachmentStatus.READY }
         val isProcessingAttachments = draftAttachments.any { it.isActive }
-        GlassCard(contentPadding = 6, modifier = Modifier.fillMaxWidth()) {
+        var isInputFocused by remember { mutableStateOf(false) }
+
+        fun submitComposer() {
+            if (!isProcessingAttachments && !isGenerating && (composerText.isNotBlank() || hasReadyAttachments)) {
+                val prompt = composerText
+                composerText = ""
+                viewModel.sendMessage(prompt)
+            }
+        }
+
+        GlassCard(
+            contentPadding = 8,
+            accentBorder = if (isInputFocused) LilTorchColors.Indigo.copy(alpha = 0.55f) else surfaceExtras.hairlineBorder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom
@@ -324,37 +390,78 @@ fun ChatScreen(
                 ComposerAttachButton(
                     onClick = { showAttachmentSheet = true },
                     enabled = !isGenerating,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 2.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                OutlinedTextField(
-                    value = composerText,
-                    onValueChange = { composerText = it },
-                    placeholder = { Text("Ask LilTorch offline…") },
-                    modifier = Modifier.weight(1f),
-                    maxLines = 4,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent
-                    )
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .padding(bottom = 4.dp, end = 4.dp)
-                        .size(44.dp)
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 42.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f))
+                        .border(
+                            width = 1.25.dp,
+                            color = if (isInputFocused) LilTorchColors.Periwinkle.copy(alpha = 0.78f)
+                            else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(18.dp)
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (composerText.isEmpty()) {
+                        Text(
+                            text = "Ask LilTorch offline…",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = composerText,
+                        onValueChange = { composerText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("composer_input")
+                            .onFocusChanged { isInputFocused = it.isFocused },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(LilTorchColors.Periwinkle),
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = { submitComposer() }
+                        )
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                val canSend = !isProcessingAttachments && (composerText.isNotBlank() || hasReadyAttachments)
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 1.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isGenerating) Brush.linearGradient(listOf(LilTorchColors.Rose, LilTorchColors.Rose))
-                            else Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))
+                            when {
+                                isGenerating -> Brush.linearGradient(listOf(LilTorchColors.Rose, LilTorchColors.Rose))
+                                canSend -> Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))
+                                else -> Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceVariant,
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                )
+                            }
                         )
                         .clickable {
                             if (isGenerating) {
                                 viewModel.stopGeneration()
-                            } else if (!isProcessingAttachments && (composerText.isNotBlank() || hasReadyAttachments)) {
-                                val prompt = composerText
-                                composerText = ""
-                                viewModel.sendMessage(prompt)
+                            } else {
+                                submitComposer()
                             }
                         },
                     contentAlignment = Alignment.Center
@@ -362,8 +469,8 @@ fun ChatScreen(
                     Icon(
                         imageVector = if (isGenerating) Icons.Outlined.Stop else Icons.Outlined.Send,
                         contentDescription = if (isGenerating) "Stop generation" else "Send message",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isGenerating || canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -454,7 +561,15 @@ fun ChatScreen(
                     value = editDraft,
                     onValueChange = { editDraft = it },
                     modifier = Modifier.fillMaxWidth(),
-                    maxLines = 5
+                    shape = RoundedCornerShape(14.dp),
+                    maxLines = 5,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        cursorColor = LilTorchColors.Periwinkle,
+                        focusedBorderColor = LilTorchColors.Indigo,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    )
                 )
             },
             confirmButton = {
@@ -526,6 +641,13 @@ private fun MessageBubble(
 ) {
     val isUser = message.role == MessageRole.USER
     val clipboard = LocalClipboardManager.current
+    val surfaceExtras = LocalSurfaceExtras.current
+    val bubbleShape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = if (isUser) 18.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 18.dp
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -533,23 +655,32 @@ private fun MessageBubble(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 340.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = if (isUser) 18.dp else 6.dp,
-                        bottomEnd = if (isUser) 6.dp else 18.dp
-                    )
-                )
+                .widthIn(max = 344.dp)
+                .clip(bubbleShape)
                 .background(
                     when {
-                        message.isError -> LilTorchColors.Rose.copy(alpha = 0.14f)
-                        isUser -> LilTorchColors.Indigo.copy(alpha = 0.90f)
-                        else -> MaterialTheme.colorScheme.surface
+                        message.isError -> Brush.linearGradient(
+                            listOf(LilTorchColors.Rose.copy(alpha = 0.16f), LilTorchColors.Rose.copy(alpha = 0.10f))
+                        )
+                        isUser -> Brush.linearGradient(
+                            listOf(LilTorchColors.Indigo, LilTorchColors.Violet.copy(alpha = 0.92f))
+                        )
+                        else -> Brush.linearGradient(
+                            listOf(surfaceExtras.glassBackground, MaterialTheme.colorScheme.surface)
+                        )
                     }
                 )
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .then(
+                    if (!isUser) {
+                        Modifier.border(
+                            1.dp,
+                            if (message.isError) LilTorchColors.Rose.copy(alpha = 0.45f)
+                            else surfaceExtras.hairlineBorder,
+                            bubbleShape
+                        )
+                    } else Modifier
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
             if (isUser) {
                 Column {
@@ -559,11 +690,25 @@ private fun MessageBubble(
             } else {
                 var showCitations by remember(message.id) { mutableStateOf(false) }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (message.metrics?.usedOcrMode == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = LilTorchColors.Periwinkle,
+                            modifier = Modifier.size(14.dp)
+                        )
                         Text(
-                            text = "OCR-based analysis • text only (no visual understanding)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LilTorchColors.Periwinkle
+                            text = "LilTorch AI",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        StatusPill(
+                            label = if (message.metrics?.usedOcrMode == true) "OCR Text" else "Offline",
+                            color = if (message.metrics?.usedOcrMode == true) LilTorchColors.Violet else LilTorchColors.Emerald,
+                            showDot = false
                         )
                     }
                     MarkdownText(markdown = message.content)

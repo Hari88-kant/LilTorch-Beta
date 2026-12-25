@@ -202,16 +202,16 @@ fun ModeSelectorRow(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(bg)
                     .border(
                         1.dp,
-                        if (isSelected) LilTorchColors.Periwinkle.copy(alpha = 0.6f)
+                        if (isSelected) LilTorchColors.Periwinkle.copy(alpha = 0.72f)
                         else MaterialTheme.colorScheme.outline,
-                        RoundedCornerShape(12.dp)
+                        RoundedCornerShape(999.dp)
                     )
                     .clickable { onSelect(mode) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = mode.title,
