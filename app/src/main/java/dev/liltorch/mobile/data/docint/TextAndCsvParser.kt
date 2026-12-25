@@ -70,8 +70,9 @@ object TextAndCsvParser {
                     )
                 }
                 rows += SpreadsheetRow(rowNumber = rowNumber, cells = cells)
-                val lineSummary = "R$rowNumber: " + cells.joinToString(" | ") {
-                    "${headers.getOrElse(it.columnIndex) { "C${it.columnIndex + 1}" }}=${it.rawValue}"
+                val lineSummary = "R$rowNumber: " + cells.joinToString(" | ") { cell ->
+                    val h = headers.getOrElse(cell.columnIndex) { idx -> "C${idx + 1}" }
+                    "$h=${cell.rawValue}"
                 }
                 if (windowBuf.length + lineSummary.length > limits.maxChunkChars && windowBuf.isNotEmpty()) {
                     chunks += DocumentChunk(
