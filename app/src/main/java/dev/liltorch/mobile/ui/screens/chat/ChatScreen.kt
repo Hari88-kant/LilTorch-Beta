@@ -1,0 +1,530 @@
+package dev.liltorch.mobile.ui.screens.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.liltorch.mobile.domain.model.ChatMessage
+import dev.liltorch.mobile.domain.model.MessageRole
+import dev.liltorch.mobile.ui.components.AnimatedProgressCard
+import dev.liltorch.mobile.ui.components.AnimatedTypingDots
+import dev.liltorch.mobile.ui.components.GlassCard
+import dev.liltorch.mobile.ui.components.MarkdownText
+import dev.liltorch.mobile.ui.components.ModeSelectorRow
+import dev.liltorch.mobile.ui.components.StatusPill
+import dev.liltorch.mobile.ui.theme.LilTorchColors
+import dev.liltorch.mobile.ui.theme.LocalReducedMotion
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    onNavigateToModels: () -> Unit
+) {
+    val settings by viewModel.settings.collectAsState()
+    val models by viewModel.models.collectAsState()
+    val conversations by viewModel.conversations.collectAsState()
+    val messages by viewModel.messages.collectAsState()
+    val activeConvId by viewModel.activeConversationId.collectAsState()
+    val streamingText by viewModel.streamingText.collectAsState()
+    val isGenerating by viewModel.isGenerating.collectAsState()
+    val loadState by viewModel.loadState.collectAsState()
+    val errorBanner by viewModel.errorBanner.collectAsState()
+    val telemetry by viewModel.telemetry.collectAsState()
+
+    var composerText by remember { mutableStateOf("") }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var showModelMenu by remember { mutableStateOf(false) }
+    var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var editDraft by remember { mutableStateOf("") }
+
+    val listState = rememberLazyListState()
+    val reducedMotion = LocalReducedMotion.current
+
+    LaunchedEffect(messages.size, streamingText.length) {
+        val total = messages.size + if (streamingText.isNotEmpty() || isGenerating) 1 else 0
+        if (total > 0) {
+            if (reducedMotion) listState.scrollToItem(total - 1)
+            else listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    val activeModel = models.firstOrNull { it.id == settings.activeModelId } ?: models.firstOrNull()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        // Header bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = { showHistorySheet = true }) {
+                    Icon(Icons.Outlined.History, contentDescription = "Conversation history")
+                }
+                Box {
+                    Column(modifier = Modifier.clickable { showModelMenu = true }) {
+                        Text(
+                            text = "LilTorch Chat",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = activeModel?.displayName ?: "No model imported — tap to select",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LilTorchColors.Periwinkle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    DropdownMenu(expanded = showModelMenu, onDismissRequest = { showModelMenu = false }) {
+                        if (models.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Import GGUF Model...") },
+                                onClick = {
+                                    showModelMenu = false
+                                    onNavigateToModels()
+                                }
+                            )
+                        } else {
+                            models.forEach { m ->
+                                DropdownMenuItem(
+                                    text = { Text("${m.displayName} (${m.quantization ?: "GGUF"})") },
+                                    onClick = {
+                                        showModelMenu = false
+                                        viewModel.selectAndLoadModel(m)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusPill(
+                    label = telemetry.activeBackend?.shortLabel ?: "Idle",
+                    color = if (loadState.activeState.isLoaded) LilTorchColors.Emerald else LilTorchColors.Periwinkle
+                )
+                IconButton(onClick = { viewModel.startNewChat() }) {
+                    Icon(Icons.Outlined.Add, contentDescription = "New chat")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Compact execution mode switcher
+        ModeSelectorRow(
+            selected = settings.performanceMode,
+            onSelect = viewModel::selectMode
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Loading progress banner
+        AnimatedVisibility(visible = loadState.isLoading, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedProgressCard(
+                title = "Loading Local Model",
+                detail = loadState.message,
+                progress = loadState.progress,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+
+        // Error or thermal banner
+        val alertText = errorBanner ?: telemetry.thermalWarningMessage
+        AnimatedVisibility(visible = !alertText.isNullOrBlank()) {
+            GlassCard(
+                accentBorder = LilTorchColors.Rose.copy(alpha = 0.5f),
+                contentPadding = 10,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = alertText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LilTorchColors.Rose,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = viewModel::clearError, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = LilTorchColors.Rose, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        // Message list
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (messages.isEmpty() && !isGenerating) {
+                item {
+                    EmptyChatState(
+                        onQuickPrompt = { composerText = it }
+                    )
+                }
+            }
+
+            items(messages, key = { it.id }) { msg ->
+                val isLastAssistant = msg.role == MessageRole.ASSISTANT && msg.id == messages.lastOrNull()?.id
+                AnimatedVisibility(
+                    visible = true,
+                    enter = if (reducedMotion) fadeIn() else fadeIn() + slideInVertically(initialOffsetY = { it / 5 })
+                ) {
+                    MessageBubble(
+                        message = msg,
+                        showRegenerate = isLastAssistant && !isGenerating,
+                        onEdit = {
+                            editingMessage = msg
+                            editDraft = msg.content
+                        },
+                        onRegenerate = viewModel::regenerateLastResponse
+                    )
+                }
+            }
+
+            if (isGenerating) {
+                item(key = "streaming") {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(0.95f),
+                        accentBorder = LilTorchColors.Indigo.copy(alpha = 0.45f),
+                        contentPadding = 14
+                    ) {
+                        if (streamingText.isEmpty()) {
+                            AnimatedTypingDots()
+                        } else {
+                            MarkdownText(markdown = streamingText)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Composer bar
+        GlassCard(contentPadding = 6, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                OutlinedTextField(
+                    value = composerText,
+                    onValueChange = { composerText = it },
+                    placeholder = { Text("Ask LilTorch offline…") },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent
+                    )
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 4.dp, end = 4.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isGenerating) Brush.linearGradient(listOf(LilTorchColors.Rose, LilTorchColors.Rose))
+                            else Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))
+                        )
+                        .clickable {
+                            if (isGenerating) {
+                                viewModel.stopGeneration()
+                            } else if (composerText.isNotBlank()) {
+                                val prompt = composerText
+                                composerText = ""
+                                viewModel.sendMessage(prompt)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isGenerating) Icons.Outlined.Stop else Icons.Outlined.Send,
+                        contentDescription = if (isGenerating) "Stop generation" else "Send message",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    // Conversation History Sheet
+    if (showHistorySheet) {
+        ModalBottomSheet(onDismissRequest = { showHistorySheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Conversations", style = MaterialTheme.typography.titleLarge)
+                if (conversations.isEmpty()) {
+                    Text(
+                        "No local conversations yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    conversations.forEach { conv ->
+                        val selected = conv.id == activeConvId
+                        GlassCard(
+                            accentBorder = if (selected) LilTorchColors.Indigo else null,
+                            contentPadding = 12,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.selectConversation(conv.id)
+                                    showHistorySheet = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = conv.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { viewModel.deleteConversation(conv.id) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete conversation", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Edit & Resend Dialog
+    editingMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { editingMessage = null },
+            title = { Text("Edit & Resend") },
+            text = {
+                OutlinedTextField(
+                    value = editDraft,
+                    onValueChange = { editDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 5
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editingMessage = null
+                    viewModel.editAndResend(msg, editDraft)
+                }) {
+                    Text("Resend")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMessage = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EmptyChatState(onQuickPrompt: (String) -> Unit) {
+    val suggestions = listOf(
+        "What is 17 plus 25?",
+        "Write a Python expression to reverse a string s.",
+        "Explain how RAM and storage differ in four short sentences."
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Text("Offline AI, Ready", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "Everything runs privately on your device.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        suggestions.forEach { prompt ->
+            GlassCard(
+                contentPadding = 12,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onQuickPrompt(prompt) }
+            ) {
+                Text(prompt, style = MaterialTheme.typography.bodyMedium, color = LilTorchColors.Periwinkle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    message: ChatMessage,
+    showRegenerate: Boolean,
+    onEdit: () -> Unit,
+    onRegenerate: () -> Unit
+) {
+    val isUser = message.role == MessageRole.USER
+    val clipboard = LocalClipboardManager.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 18.dp,
+                        topEnd = 18.dp,
+                        bottomStart = if (isUser) 18.dp else 6.dp,
+                        bottomEnd = if (isUser) 6.dp else 18.dp
+                    )
+                )
+                .background(
+                    when {
+                        message.isError -> LilTorchColors.Rose.copy(alpha = 0.14f)
+                        isUser -> LilTorchColors.Indigo.copy(alpha = 0.90f)
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            if (isUser) {
+                Text(text = message.content, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            } else {
+                MarkdownText(markdown = message.content)
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (!isUser && message.metrics != null && message.metrics.tokensPerSecond > 0) {
+                Text(
+                    text = "%.1f tok/s • %s • TTFT %.0f ms".format(
+                        message.metrics.tokensPerSecond,
+                        message.metrics.backendUsed.ifBlank { "local" },
+                        message.metrics.timeToFirstTokenMs
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
+            IconButton(
+                onClick = { clipboard.setText(AnnotatedString(message.content)) },
+                modifier = Modifier.size(26.dp)
+            ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy message", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (isUser) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Edit and resend", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (showRegenerate) {
+                IconButton(onClick = onRegenerate, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate response", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+<resources>
+    <style name="Theme.LilTorch" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/liltorch_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+
+    <style name="Theme.LilTorch.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/liltorch_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.LilTorch</item>
+    </style>
+</resources>

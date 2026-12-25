@@ -1,0 +1,7 @@
+<resources>
+    <color name="liltorch_bg">#08090D</color>
+    <color name="liltorch_surface">#11131A</color>
+    <color name="liltorch_indigo">#6366F1</color>
+    <color name="liltorch_violet">#8B5CF6</color>
+    <color name="liltorch_periwinkle">#A5B4FC</color>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">LilTorch</string>
+    <string name="app_tagline">Offline AI Inference Runtime</string>
+</resources>
