@@ -186,6 +186,89 @@ fun DiagnosticsScreen(container: LilTorchContainer) {
             }
         }
 
+        item {
+            val cpuFeatures by container.cpuFeatures.collectAsState()
+            val caps = remember(hw, cpuFeatures, validations) {
+                container.crossPlatformBackends.map { backend ->
+                    val validated = when (backend.backendId) {
+                        "arm_cpu" -> validations[ExecutionBackend.CPU]?.correctnessPassed == true
+                        "snapdragon_opencl" -> validations[ExecutionBackend.GPU_OPENCL]?.correctnessPassed == true
+                        "snapdragon_hexagon" -> validations[ExecutionBackend.NPU_HEXAGON]?.correctnessPassed == true
+                        else -> false
+                    }
+                    backend.probeCapability(hw, cpuFeatures, container.vulkanSupported, validated)
+                }
+            }
+            GlassCard(contentPadding = 14) {
+                Text("Cross-Platform Backend Matrix", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "ARM64 ISA: ${cpuFeatures.rawFlagsSummary} • Vulkan feature: ${if (container.vulkanSupported) "Yes" else "No"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LilTorchColors.Periwinkle
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                caps.forEach { cap ->
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(cap.displayName, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            StatusPill(
+                                label = cap.maturity.label,
+                                color = when {
+                                    cap.isValidatedInApk -> LilTorchColors.Emerald
+                                    cap.isAvailableOnDevice -> LilTorchColors.Periwinkle
+                                    else -> LilTorchColors.Amber
+                                }
+                            )
+                        }
+                        Text(cap.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        item {
+            GlassCard(contentPadding = 14) {
+                Text("MediaTek Dimensity Compatibility (Evaluation)", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Qualcomm Hexagon flags are never applied to MediaTek. GGUF cannot run directly on MediaTek NPU (requires .litertlm + NeuroPilot). Untested SoCs are marked honestly.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                dev.liltorch.mobile.domain.runtime.backends.DeviceCompatibilityDatabase.entries.forEach { entry ->
+                    val shortName = entry.marketingName.substringAfter("MediaTek ").substringBefore(" (")
+                    DiagRow(entry.socCode, "$shortName • ${entry.status.label}")
+                }
+            }
+        }
+
+        item {
+            GlassCard(contentPadding = 14) {
+                Text("OCR Packs & Vision (libmtmd) Status", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(6.dp))
+                dev.liltorch.mobile.domain.imageint.OcrLanguageRegistry.packs.forEach { pack ->
+                    Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                        Text("${pack.displayName} (${pack.engine})", style = MaterialTheme.typography.bodyMedium)
+                        Text(pack.notes, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Vision Model Candidates (Not Auto-Activated)", style = MaterialTheme.typography.labelLarge, color = LilTorchColors.Periwinkle)
+                dev.liltorch.mobile.domain.runtime.vision.VisionMemoryAdmission.candidates.forEach { c ->
+                    Column(modifier = Modifier.padding(vertical = 3.dp)) {
+                        Text("${c.displayName} • ~${c.estimatedTotalRamGiB} GiB RAM (${c.license})", style = MaterialTheme.typography.bodyMedium)
+                        Text(c.npuAssumptionWarning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(20.dp)) }
     }
 }

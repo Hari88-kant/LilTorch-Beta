@@ -1,0 +1,24 @@
+# LilTorch Mobile — Development Changelog
+
+## v0.3.0-alpha — Intelligent Workspace, Document & Image Intelligence, Cross-Platform Backends
+- **Baseline checkpoint**: `checkpoint/pre-intelligence-v0.2.0` (`3d532d2` / remote `44c53f7`).
+- **Document Intelligence**: Added bounded offline parsers for PDF (API 35+ `PdfRenderer.Page.getTextContents()` + `LegacyPdfTextExtractor` + `/Encrypt` detection + scanned-page OCR routing), DOCX (headings/paragraphs/tables, macro skip), XLSX (shared strings, formula vs cached value distinction, deterministic `SUM`/`AVG`/`MIN`/`MAX`/`COUNT`/filter/groupBy), CSV/TSV (quote-aware streaming), TXT, and Markdown.
+- **Local Retrieval**: Added `DocumentIndexStore` (SQLite FTS5/BM25 probe → FTS4 fallback → `LocalBm25Retriever`) with `<untrusted_document_evidence>` prompt-injection guard, explicit source citations, and insufficient-evidence handling.
+- **Image Intelligence**: Added bundled offline Google ML Kit Text Recognition (`16.0.1`), `ExifInterface` (`1.3.7`) orientation handling, bounded `inSampleSize` decoding + prompt recycle, sequential `Mutex`, `ReceiptParser`, OCR bounding boxes/confidence, explicit OCR-only UI labeling, and Tamil Tesseract evaluation registry entry.
+- **Cross-Platform Runtime**: Added `InferenceBackend` abstraction with `ArmCpuBackend` (runtime `/proc/cpuinfo` ISA + KleidiAI eligibility), `SnapdragonOpenClBackend`, `SnapdragonHexagonBackend` (strictly blocked on MediaTek/non-Qualcomm SoCs!), `VulkanGpuBackend` (evaluation slot), and `MediaTekLiteRtLmBackend` (distinct `.litertlm` format, Dimensity 7300–9500 marked `RESEARCH_ONLY`, no NNAPI primary path).
+- **Vision Interface**: Added `VisionModelBackend`, `VisionMemoryAdmission` (enforces unloading text model before any future VLM), and SmolVLM-500M / Gemma 3 4B candidate evaluations (not auto-activated).
+- **UI**: Added expandable source citations, OCR-based analysis badge, document processing stage badges, Cross-Platform Backend Matrix, Dimensity compatibility table, OCR packs card, and Vision candidate status card.
+- **Tests**: Added `DocumentIntelligenceTest` and `ImageAndBackendTest`.
+
+## v0.2.0-alpha — Secure File Attachment System
+- **Baseline checkpoint**: `checkpoint/pre-attachments-v0.1.0` (`4082056`).
+- Added composer `+` button, animated `AttachmentPickerSheet` (Files, Documents, Photos via Photo Picker, Spreadsheets), `AttachmentTray`, `MessageAttachmentsRow`.
+- Added `FileSignatureValidator` (magic-byte & OOXML/ODF structural validation, executable blocking, filename sanitization), `AttachmentStorageManager`, and `AttachmentProcessor` (`Semaphore(2)`, 64 KiB streaming byte guard, `RGB_565` 256px thumbnails, cancel/retry/remove).
+- Added Room non-destructive `MIGRATION_1_2` (`messages.attachmentsJson`), Settings attachment limits, and backup exclusions.
+- Added `FileSignatureValidatorTest`.
+- **CI verified**: GitHub Actions run `51783772350` (`success` in 4m14s, `app-debug.apk` ~96.2 MiB).
+
+## v0.1.0-alpha — Initial LilTorch Mobile Release
+- Complete Kotlin + Jetpack Compose + Material 3 offline AI app targeting Realme GT 6T (`RMX3853`).
+- Verified `llama.cpp` `b13630` Snapdragon integration (`HTP0`, `GGML_HEXAGON_NHMX=0`, `OPPOLL=0`, `-fa on`, `-t 2`, `-ngl 99`), loopback auth, Adaptive Runtime, GGUF header parser, thermal/battery monitor, all 6 screens, 9 JVM test suites, and GitHub Actions CI.
+- **CI verified**: GitHub Actions run `51727843354` (`success` in 6m31s, `app-debug.apk` ~96.1 MiB).

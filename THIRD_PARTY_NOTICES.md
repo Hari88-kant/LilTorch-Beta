@@ -44,9 +44,11 @@ SOFTWARE.
 The following libraries are linked at build time via Google Maven / Maven Central under the Apache License, Version 2.0 (unless otherwise noted):
 
 - **Kotlin Standard Library & kotlinx.coroutines / kotlinx.serialization** — Apache 2.0 (JetBrains)
-- **AndroidX Core KTX, Core SplashScreen, Activity Compose, Lifecycle, Navigation Compose, Room, DataStore** — Apache 2.0 (Google)
+- **AndroidX Core KTX, Core SplashScreen, Activity Compose, Lifecycle, Navigation Compose, Room, DataStore, ExifInterface** — Apache 2.0 (Google)
 - **Jetpack Compose UI, Material 3, Animation, Foundation** — Apache 2.0 (Google)
+- **Google ML Kit Text Recognition (bundled Latin v16.0.1)** — Google APIs Terms of Service / ML Kit Terms (on-device bundled model, offline execution)
 - **JUnit 4** (test scope only) — Eclipse Public License 1.0
 - **AndroidX Test JUnit / Espresso** (androidTest scope only) — Apache 2.0 (Google)
 
 Qualcomm, Snapdragon, Adreno, and Hexagon are trademarks of Qualcomm Incorporated.
+MediaTek, Dimensity, Immortalis, and NeuroPilot are trademarks of MediaTek Inc.

@@ -557,7 +557,51 @@ private fun MessageBubble(
                     Text(text = message.content, style = MaterialTheme.typography.bodyLarge, color = Color.White)
                 }
             } else {
-                MarkdownText(markdown = message.content)
+                var showCitations by remember(message.id) { mutableStateOf(false) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (message.metrics?.usedOcrMode == true) {
+                        Text(
+                            text = "OCR-based analysis • text only (no visual understanding)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LilTorchColors.Periwinkle
+                        )
+                    }
+                    MarkdownText(markdown = message.content)
+                    val cites = message.metrics?.citations.orEmpty()
+                    if (cites.isNotEmpty()) {
+                        Text(
+                            text = if (showCitations) "Hide sources (${cites.size})" else "Show sources (${cites.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LilTorchColors.Periwinkle,
+                            modifier = Modifier.clickable { showCitations = !showCitations }
+                        )
+                        AnimatedVisibility(visible = showCitations) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.25f))
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                message.metrics?.retrievalEngine?.let { eng ->
+                                    Text(
+                                        text = "Retrieved via $eng",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LilTorchColors.Emerald
+                                    )
+                                }
+                                cites.forEach { cite ->
+                                    Text(
+                                        text = "• $cite",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(2.dp))

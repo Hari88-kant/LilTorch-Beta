@@ -196,8 +196,10 @@ class AdaptiveRuntime {
         validations: Map<ExecutionBackend, BackendValidationResult>
     ): List<ExecutionBackend> {
         val list = mutableListOf<ExecutionBackend>()
-        val hasNpu = hardware == null || (hardware.hexagonHtpLibPresent && hardware.cdsprpcLibraryPresent)
-        val hasGpu = hardware == null || hardware.openClLibraryPresent
+        val vendor = dev.liltorch.mobile.domain.runtime.backends.SocVendorDetector.detect(hardware)
+        val isQualcommOrUnknown = hardware == null || vendor == dev.liltorch.mobile.domain.runtime.backends.SocVendor.QUALCOMM
+        val hasNpu = isQualcommOrUnknown && (hardware == null || (hardware.hexagonHtpLibPresent && hardware.cdsprpcLibraryPresent))
+        val hasGpu = isQualcommOrUnknown && (hardware == null || hardware.openClLibraryPresent)
 
         if (hasNpu && isNotFailed(ExecutionBackend.NPU_HEXAGON, validations)) {
             list += ExecutionBackend.NPU_HEXAGON

@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import dev.liltorch.mobile.LilTorchContainer
 import dev.liltorch.mobile.data.local.ConversationEntity
 import dev.liltorch.mobile.data.local.MessageEntity
+import dev.liltorch.mobile.data.imageint.ImageIntelligenceEngine
+import dev.liltorch.mobile.data.imageint.ReceiptParser
+import dev.liltorch.mobile.domain.docint.DocSourceType
+import dev.liltorch.mobile.domain.docint.DocumentChunk
 import dev.liltorch.mobile.domain.model.AttachmentCategory
 import dev.liltorch.mobile.domain.model.AttachmentStatus
 import dev.liltorch.mobile.domain.model.ChatAttachment
@@ -19,6 +23,7 @@ import dev.liltorch.mobile.domain.runtime.EngineStreamEvent
 import dev.liltorch.mobile.monitor.ThermalAction
 import dev.liltorch.mobile.monitor.ThermalPolicyController
 import kotlinx.coroutines.Job
+import java.io.File
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -110,6 +115,7 @@ class ChatViewModel(
             msgs.forEach { msg ->
                 msg.attachments.forEach { att ->
                     container.attachmentStorage.deleteAttachmentFiles(att)
+                    container.documentIntelligence.removeDocument(att.id)
                 }
             }
             conversationDao.deleteById(id)
@@ -193,6 +199,7 @@ class ChatViewModel(
         if (removed != null) {
             viewModelScope.launch {
                 container.attachmentStorage.deleteAttachmentFiles(removed)
+                container.documentIntelligence.removeDocument(removed.id)
             }
         }
     }
@@ -223,6 +230,83 @@ class ChatViewModel(
                             errorMessage = "Exceeds ${attachSettings.maxTotalSizeMb} MB total limit."
                         )
                     )
+                    return@launch
+                }
+
+                // Run offline Document Intelligence or Image Intelligence (OCR)
+                val localFile = result.localPath?.let { File(it) }
+                if (localFile != null && localFile.exists()) {
+                    runCatching {
+                        if (result.category == AttachmentCategory.PHOTO) {
+                            updateDraft(result.copy(docStageLabel = "Running offline OCR…"))
+                            val ocr = container.imageIntelligence.recognizeFile(localFile, result.displayName)
+                            val receipt = ReceiptParser.parse(ocr.fullText)
+                            val receiptLine = if (receipt.total != null) "\n" + ReceiptParser.formatSummary(receipt) else ""
+                            val combined = if (ocr.fullText.isNotBlank()) {
+                                ImageIntelligenceEngine.formatOcrNoticeForLlm(ocr) + receiptLine
+                            } else {
+                                "[OCR found no readable text in ${result.displayName}]"
+                            }
+                            val chunk = DocumentChunk(
+                                id = UUID.randomUUID().toString(),
+                                documentId = result.id,
+                                documentName = result.displayName,
+                                sourceType = DocSourceType.IMAGE_OCR,
+                                chunkIndex = 0,
+                                text = combined,
+                                citationLabel = "${result.displayName} • OCR (text only)",
+                                ocrConfidence = ocr.avgConfidence
+                            )
+                            container.documentIndexStore.indexChunks(result.id, listOf(chunk))
+                            updateDraft(
+                                result.copy(
+                                    docStageLabel = if (ocr.fullText.isNotBlank()) "OCR Ready (${ocr.blocks.size} blocks)" else "OCR: No text",
+                                    indexedChunkCount = 1,
+                                    ocrConfidence = ocr.avgConfidence,
+                                    isOcrBased = true,
+                                    extractedTextPreview = combined.take(attachSettings.maxExtractedTextChars),
+                                    warningNote = "OCR-based analysis only (non-text visuals not seen by Qwen2.5-3B)."
+                                )
+                            )
+                        } else {
+                            val parsed = container.documentIntelligence.ingestFile(
+                                file = localFile,
+                                documentId = result.id,
+                                documentName = result.displayName,
+                                detectedFormat = result.detectedFormat,
+                                onStage = { stage -> updateDraft(result.copy(docStageLabel = stage.label)) },
+                                ocrPageBitmap = { bmp, pageNum ->
+                                    val ocr = container.imageIntelligence.recognizeBitmap(bmp, "${result.displayName} p$pageNum", pageNum)
+                                    ocr.fullText to ocr.avgConfidence
+                                }
+                            )
+                            val sheetSummary = container.documentIntelligence.getSpreadsheetSummaries(result.id)
+                                .joinToString("\n") { it.summary }
+                                .takeIf { it.isNotBlank() }
+                            val warnText = parsed.warnings.joinToString(" ").takeIf { it.isNotBlank() }
+                            val stageLabel = when {
+                                parsed.isPasswordProtected -> "Password-protected (unsupported)"
+                                parsed.scannedPageNumbers.isNotEmpty() -> "Indexed ${parsed.chunks.size} chunks (${parsed.scannedPageNumbers.size} OCR)"
+                                else -> "Indexed ${parsed.chunks.size} chunks"
+                            }
+                            updateDraft(
+                                result.copy(
+                                    docStageLabel = stageLabel,
+                                    indexedChunkCount = parsed.chunks.size,
+                                    isOcrBased = parsed.scannedPageNumbers.isNotEmpty(),
+                                    spreadsheetSummary = sheetSummary,
+                                    warningNote = warnText
+                                )
+                            )
+                        }
+                    }.onFailure { err ->
+                        updateDraft(
+                            result.copy(
+                                docStageLabel = "Index skipped",
+                                warningNote = "Local indexing warning: ${err.message}"
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -395,10 +479,40 @@ class ChatViewModel(
 
         val activeConfig = container.inferenceEngine.currentState().config ?: return
         val fullHistory = messageDao.getForConversation(conversationId).map { it.toDomain() }
-        val expandedHistory = fullHistory.map { msg ->
-            if (msg.attachments.isEmpty()) msg
-            else msg.copy(content = ContextBudgetManager.formatMessageWithAttachments(msg))
+        val allIndexedDocs = fullHistory.flatMap { it.attachments }.filter { it.indexedChunkCount > 0 }.distinctBy { it.id }
+        val usedOcr = fullHistory.flatMap { it.attachments }.any { it.isOcrBased }
+        val latestUserQuery = fullHistory.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty()
+
+        val retrieved = if (allIndexedDocs.isNotEmpty()) {
+            val budget = (activeConfig.contextSize * 0.42).toInt().coerceIn(220, 900)
+            container.documentIndexStore.retrieve(
+                query = latestUserQuery,
+                documentIds = allIndexedDocs.map { it.id },
+                tokenBudget = budget,
+                topK = 4
+            )
+        } else null
+
+        val sheetStats = allIndexedDocs.mapNotNull { it.spreadsheetSummary }.takeIf { it.isNotEmpty() }
+            ?.joinToString("\n")
+
+        val expandedHistory = fullHistory.mapIndexed { idx, msg ->
+            if (idx == fullHistory.lastIndex && msg.role == MessageRole.USER && (retrieved != null || sheetStats != null)) {
+                val contextSb = StringBuilder()
+                if (!sheetStats.isNullOrBlank()) {
+                    contextSb.append("[Deterministic Spreadsheet Stats — cached formulas are NOT recalculated]\n")
+                    contextSb.append(sheetStats).append("\n\n")
+                }
+                if (retrieved != null && retrieved.formattedUntrustedBlock.isNotBlank()) {
+                    contextSb.append(retrieved.formattedUntrustedBlock).append("\n\n")
+                }
+                contextSb.append("User Question: ").append(msg.content)
+                msg.copy(content = contextSb.toString())
+            } else if (msg.attachments.isNotEmpty() && msg.attachments.any { it.indexedChunkCount == 0 }) {
+                msg.copy(content = ContextBudgetManager.formatMessageWithAttachments(msg))
+            } else msg
         }
+
         val trimmedHistory = ContextBudgetManager.trimHistory(
             messages = expandedHistory,
             systemPrompt = currentSettings.sampling.systemPrompt,
@@ -431,13 +545,18 @@ class ChatViewModel(
                     }
                     is EngineStreamEvent.Completed -> {
                         val content = ev.fullText.ifBlank { sb.toString() }
+                        val enrichedMetrics = ev.metrics.copy(
+                            citations = retrieved?.citations.orEmpty(),
+                            retrievalEngine = retrieved?.retrievalEngine,
+                            usedOcrMode = usedOcr
+                        )
                         val assistantMsg = ChatMessage(
                             id = UUID.randomUUID().toString(),
                             conversationId = conversationId,
                             role = MessageRole.ASSISTANT,
                             content = content,
                             createdAtMs = System.currentTimeMillis(),
-                            metrics = ev.metrics
+                            metrics = enrichedMetrics
                         )
                         messageDao.upsert(MessageEntity.fromDomain(assistantMsg))
                         conversationDao.touch(conversationId, assistantMsg.createdAtMs)

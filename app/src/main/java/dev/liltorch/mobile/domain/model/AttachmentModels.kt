@@ -55,6 +55,12 @@ data class ChatAttachment(
     val isTemporary: Boolean = true,
     val uriPermissionPersisted: Boolean = false,
     val extractedTextPreview: String? = null,
+    val docStageLabel: String? = null,
+    val indexedChunkCount: Int = 0,
+    val ocrConfidence: Float? = null,
+    val isOcrBased: Boolean = false,
+    val warningNote: String? = null,
+    val spreadsheetSummary: String? = null,
     val createdAtMs: Long = System.currentTimeMillis()
 ) {
     val isActive: Boolean

@@ -53,7 +53,10 @@ data class GenerationMetrics(
     val contextUsedTokens: Int = 0,
     val contextLimitTokens: Int = 1024,
     val backendUsed: String = "",
-    val powerModeUsed: String = ""
+    val powerModeUsed: String = "",
+    val citations: List<String> = emptyList(),
+    val retrievalEngine: String? = null,
+    val usedOcrMode: Boolean = false
 )
 
 @Serializable

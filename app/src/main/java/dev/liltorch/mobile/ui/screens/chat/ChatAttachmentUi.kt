@@ -304,16 +304,34 @@ private fun AttachmentDraftCard(
                     maxLines = 1
                 )
                 Text(
-                    text = if (attachment.status == AttachmentStatus.FAILED || attachment.status == AttachmentStatus.CANCELLED) {
-                        attachment.errorMessage ?: attachment.status.label
-                    } else {
-                        attachment.status.label
+                    text = when {
+                        attachment.status == AttachmentStatus.FAILED || attachment.status == AttachmentStatus.CANCELLED ->
+                            attachment.errorMessage ?: attachment.status.label
+                        !attachment.docStageLabel.isNullOrBlank() -> attachment.docStageLabel
+                        else -> attachment.status.label
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (attachment.isOcrBased) {
+                    Text(
+                        text = "OCR-based (text only)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LilTorchColors.Violet,
+                        maxLines = 1
+                    )
+                }
+                attachment.warningNote?.takeIf { !attachment.isOcrBased }?.let { warn ->
+                    Text(
+                        text = warn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LilTorchColors.Amber,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(

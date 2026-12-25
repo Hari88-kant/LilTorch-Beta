@@ -387,7 +387,8 @@ fun SettingsScreen(container: LilTorchContainer) {
                     scope.launch {
                         container.database.conversationDao().deleteAll()
                         container.attachmentStorage.clearAllAttachments()
-                        statusBanner = "All local conversations and attachments deleted."
+                        container.documentIntelligence.clearAll()
+                        statusBanner = "All local conversations, attachments, and document indexes deleted."
                     }
                 }) {
                     Text("Delete All", color = LilTorchColors.Rose)
