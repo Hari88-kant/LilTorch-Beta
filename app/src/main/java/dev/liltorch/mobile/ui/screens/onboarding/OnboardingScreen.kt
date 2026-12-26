@@ -240,22 +240,7 @@ fun OnboardingScreen(
 @Composable
 private fun IntroStep() {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.LocalFireDepartment,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(34.dp)
-            )
-        }
+        dev.liltorch.mobile.ui.components.BrandEmblem(size = 68.dp, iconSize = 36.dp)
         Text(
             text = "Welcome to LilTorch",
             style = MaterialTheme.typography.displaySmall,

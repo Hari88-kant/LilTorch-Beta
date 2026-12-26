@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,8 +42,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.liltorch.mobile.domain.model.PerformanceMode
 import dev.liltorch.mobile.ui.theme.LilTorchColors
@@ -56,16 +61,79 @@ fun GlassCard(
 ) {
     val extras = LocalSurfaceExtras.current
     val borderColor = accentBorder ?: extras.hairlineBorder
+    val shape = RoundedCornerShape(20.dp)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = extras.glassBackground,
+        shape = shape,
+        color = Color.Transparent,
         border = BorderStroke(1.dp, borderColor),
         tonalElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(contentPadding.dp),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(extras.cardGradientTop, extras.cardGradientBottom)
+                    )
+                )
+                .padding(contentPadding.dp),
             content = content
+        )
+    }
+}
+
+@Composable
+fun BrandEmblem(
+    size: Dp = 36.dp,
+    iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(LilTorchColors.Indigo, LilTorchColors.Violet)
+                )
+            )
+            .border(1.dp, LilTorchColors.Periwinkle.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.LocalFireDepartment,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+fun CircleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    iconSize: Dp = 18.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val extras = LocalSurfaceExtras.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(extras.cardGradientTop)
+            .border(1.dp, extras.hairlineBorder, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
         )
     }
 }
@@ -145,15 +213,30 @@ fun MetricTile(
     accent: Color = LilTorchColors.Periwinkle,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier = modifier, contentPadding = 12) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+    GlassCard(
+        modifier = modifier,
+        accentBorder = accent.copy(alpha = 0.28f),
+        contentPadding = 12
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleLarge,
@@ -182,6 +265,7 @@ fun ModeSelectorRow(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val extras = LocalSurfaceExtras.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -190,10 +274,15 @@ fun ModeSelectorRow(
     ) {
         PerformanceMode.entries.forEach { mode ->
             val isSelected = mode == selected
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) LilTorchColors.Indigo else MaterialTheme.colorScheme.surfaceVariant,
+            val startColor by animateColorAsState(
+                targetValue = if (isSelected) LilTorchColors.Indigo else extras.cardGradientTop,
                 animationSpec = tween(if (reducedMotion) 0 else 200),
-                label = "mode_bg"
+                label = "mode_bg_start"
+            )
+            val endColor by animateColorAsState(
+                targetValue = if (isSelected) LilTorchColors.Violet else extras.cardGradientBottom,
+                animationSpec = tween(if (reducedMotion) 0 else 200),
+                label = "mode_bg_end"
             )
             val fg by animateColorAsState(
                 targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -203,15 +292,15 @@ fun ModeSelectorRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(bg)
+                    .background(Brush.horizontalGradient(listOf(startColor, endColor)))
                     .border(
                         1.dp,
                         if (isSelected) LilTorchColors.Periwinkle.copy(alpha = 0.72f)
-                        else MaterialTheme.colorScheme.outline,
+                        else extras.hairlineBorder,
                         RoundedCornerShape(999.dp)
                     )
                     .clickable { onSelect(mode) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .padding(horizontal = 15.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = mode.title,

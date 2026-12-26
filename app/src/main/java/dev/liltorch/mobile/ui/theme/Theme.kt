@@ -12,14 +12,20 @@ import dev.liltorch.mobile.domain.model.ThemeMode
 
 data class LilTorchSurfaceExtras(
     val glassBackground: Color,
+    val cardGradientTop: Color,
+    val cardGradientBottom: Color,
     val hairlineBorder: Color,
+    val codeBlockBackground: Color,
     val isDark: Boolean
 )
 
 val LocalSurfaceExtras = compositionLocalOf {
     LilTorchSurfaceExtras(
         glassBackground = LilTorchColors.OledSurfaceGlass,
+        cardGradientTop = LilTorchColors.OledSurfaceElevated,
+        cardGradientBottom = LilTorchColors.OledSurface,
         hairlineBorder = LilTorchColors.OledBorder,
+        codeBlockBackground = LilTorchColors.OledCodeBackground,
         isDark = true
     )
 }
@@ -90,18 +96,27 @@ fun LilTorchTheme(
     }
     val extras = when {
         !useDark -> LilTorchSurfaceExtras(
-            glassBackground = Color(0xE6FFFFFF),
+            glassBackground = Color(0xECFFFFFF),
+            cardGradientTop = LilTorchColors.LightSurface,
+            cardGradientBottom = LilTorchColors.LightSurfaceElevated,
             hairlineBorder = LilTorchColors.LightBorder,
+            codeBlockBackground = LilTorchColors.LightCodeBackground,
             isDark = false
         )
         themeMode == ThemeMode.CHARCOAL_DARK -> LilTorchSurfaceExtras(
-            glassBackground = Color(0xCC181B25),
+            glassBackground = Color(0xD9171A24),
+            cardGradientTop = LilTorchColors.CharcoalSurfaceElevated,
+            cardGradientBottom = LilTorchColors.CharcoalSurface,
             hairlineBorder = LilTorchColors.CharcoalBorder,
+            codeBlockBackground = LilTorchColors.CharcoalCodeBackground,
             isDark = true
         )
         else -> LilTorchSurfaceExtras(
             glassBackground = LilTorchColors.OledSurfaceGlass,
+            cardGradientTop = LilTorchColors.OledSurfaceElevated,
+            cardGradientBottom = LilTorchColors.OledSurface,
             hairlineBorder = LilTorchColors.OledBorder,
+            codeBlockBackground = LilTorchColors.OledCodeBackground,
             isDark = true
         )
     }

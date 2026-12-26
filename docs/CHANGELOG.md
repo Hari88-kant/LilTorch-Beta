@@ -7,7 +7,11 @@
 - **Seamless In-Place APK Updates (No Uninstall Required)**:
   - Configured `signingConfigs.create("persistent")` in `app/build.gradle.kts` backed by repository secrets (`LILTORCH_KEYSTORE_*`) or local `keystore.properties`, with V1/V2/V3 signing enabled and monotonic CI `versionCode = 10 + GITHUB_RUN_NUMBER`.
   - Both `app-release.apk` (R8-minified, smaller, recommended) and `app-debug.apk` are now consistently signed and verified via `apksigner` in CI so future builds update directly over the existing installation while preserving chats, models, and settings.
-- **UI Polish**: Refined Stitch-inspired Indigo/Violet user gradient bubbles, hairline-bordered assistant cards with `LilTorch AI` badge, capsule mode selector pills, and flame emblem header.
+- **UI Redesign Pass (Jetpack Compose)**:
+  - Refined obsidian OLED, Charcoal, and Light palettes (`Color.kt`, `Theme.kt`) with elevated card gradient tokens (`cardGradientTop`/`cardGradientBottom`) and dedicated `codeBlockBackground`.
+  - Upgraded reusable components (`LilTorchComponents.kt`): gradient-sheen `GlassCard`, unified `BrandEmblem`, circular bordered `CircleIconButton`, indigo→violet gradient active pills in `ModeSelectorRow`, and accent-dot `MetricTile`.
+  - Styled obsidian code blocks (`MarkdownRenderer.kt`), bottom `NavigationBar` with crisp top hairline divider and periwinkle active indicators (`LilTorchNavHost.kt`), refined `ChatScreen` header/streaming card/message bubbles/collapsible `Show sources (N)` chevron, `OnboardingScreen` intro emblem, and `AttachmentOptionCard` icon badge.
+  - Note: Implemented directly in Jetpack Compose (Google Stitch plugin was not connected in the build environment). Keeps `versionName = "0.3.1-alpha"` while CI increments `versionCode` for seamless in-place updates.
 
 ## v0.3.0-alpha — Intelligent Workspace, Document & Image Intelligence, Cross-Platform Backends
 - **Baseline checkpoint**: `checkpoint/pre-intelligence-v0.2.0` (`3d532d2` / remote `44c53f7`).

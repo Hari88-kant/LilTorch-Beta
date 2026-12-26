@@ -161,6 +161,7 @@ fun MarkdownText(
 @Composable
 private fun CodeBlockCard(language: String, code: String) {
     val clipboard = LocalClipboardManager.current
+    val extras = dev.liltorch.mobile.ui.theme.LocalSurfaceExtras.current
     var copied by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -173,9 +174,9 @@ private fun CodeBlockCard(language: String, code: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f))
-            .border(1.dp, LilTorchColors.Indigo.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(extras.codeBlockBackground)
+            .border(1.dp, LilTorchColors.Indigo.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
     ) {
         Row(
             modifier = Modifier
@@ -211,7 +212,7 @@ private fun CodeBlockCard(language: String, code: String) {
             fontFamily = FontFamily.Monospace,
             fontSize = 12.5.sp,
             lineHeight = 18.sp,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = LilTorchColors.DarkTextPrimary,
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())

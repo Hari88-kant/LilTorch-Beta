@@ -87,14 +87,29 @@ fun LilTorchRoot(
         },
         bottomBar = {
             if (!isImeVisible) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    LilTorchDestination.entries.forEach { dest ->
-                        NavigationBarItem(
-                            selected = dest == current,
-                            onClick = { current = dest },
-                            icon = { Icon(dest.icon, contentDescription = dest.label) },
-                            label = { Text(dest.label, maxLines = 1) }
-                        )
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.HorizontalDivider(
+                        color = dev.liltorch.mobile.ui.theme.LocalSurfaceExtras.current.hairlineBorder
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = androidx.compose.ui.unit.Dp(0f)
+                    ) {
+                        LilTorchDestination.entries.forEach { dest ->
+                            NavigationBarItem(
+                                selected = dest == current,
+                                onClick = { current = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label, maxLines = 1) },
+                                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                                    selectedIconColor = dev.liltorch.mobile.ui.theme.LilTorchColors.PeriwinkleGlow,
+                                    selectedTextColor = dev.liltorch.mobile.ui.theme.LilTorchColors.PeriwinkleGlow,
+                                    indicatorColor = dev.liltorch.mobile.ui.theme.LilTorchColors.Indigo.copy(alpha = 0.28f),
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
                     }
                 }
             }

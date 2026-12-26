@@ -168,36 +168,22 @@ fun ChatScreen(
     ) {
         // Header bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.History, contentDescription = "Conversation history")
-                }
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                dev.liltorch.mobile.ui.components.BrandEmblem(size = 36.dp, iconSize = 20.dp)
                 Box {
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { showModelMenu = true }
                             .padding(horizontal = 4.dp, vertical = 2.dp)
                     ) {
@@ -246,14 +232,21 @@ fun ChatScreen(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(
                     label = telemetry.activeBackend?.shortLabel ?: "Idle",
                     color = if (loadState.activeState.isLoaded) LilTorchColors.Emerald else LilTorchColors.Periwinkle
                 )
-                IconButton(onClick = { viewModel.startNewChat() }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "New chat")
-                }
+                dev.liltorch.mobile.ui.components.CircleIconButton(
+                    icon = Icons.Outlined.History,
+                    contentDescription = "Conversation history",
+                    onClick = { showHistorySheet = true }
+                )
+                dev.liltorch.mobile.ui.components.CircleIconButton(
+                    icon = Icons.Outlined.Add,
+                    contentDescription = "New chat",
+                    onClick = { viewModel.startNewChat() }
+                )
             }
         }
 
@@ -342,9 +335,31 @@ fun ChatScreen(
                 item(key = "streaming") {
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(0.95f),
-                        accentBorder = LilTorchColors.Indigo.copy(alpha = 0.45f),
+                        accentBorder = LilTorchColors.Indigo.copy(alpha = 0.50f),
                         contentPadding = 14
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = LilTorchColors.Periwinkle,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "LilTorch AI",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            StatusPill(
+                                label = "Streaming",
+                                color = LilTorchColors.IndigoSoft,
+                                showDot = true
+                            )
+                        }
                         if (streamingText.isEmpty()) {
                             AnimatedTypingDots()
                         } else {
@@ -599,34 +614,27 @@ private fun EmptyChatState(onQuickPrompt: (String) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 32.dp),
+            .padding(vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(LilTorchColors.Indigo, LilTorchColors.Violet))),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-        }
+        dev.liltorch.mobile.ui.components.BrandEmblem(size = 64.dp, iconSize = 32.dp)
         Text("Offline AI, Ready", style = MaterialTheme.typography.headlineMedium)
         Text(
             "Everything runs privately on your device.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         suggestions.forEach { prompt ->
             GlassCard(
-                contentPadding = 12,
+                contentPadding = 14,
+                accentBorder = LilTorchColors.Periwinkle.copy(alpha = 0.22f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onQuickPrompt(prompt) }
             ) {
-                Text(prompt, style = MaterialTheme.typography.bodyMedium, color = LilTorchColors.Periwinkle)
+                Text(prompt, style = MaterialTheme.typography.bodyMedium, color = LilTorchColors.PeriwinkleGlow)
             }
         }
     }
@@ -643,10 +651,10 @@ private fun MessageBubble(
     val clipboard = LocalClipboardManager.current
     val surfaceExtras = LocalSurfaceExtras.current
     val bubbleShape = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomStart = if (isUser) 18.dp else 6.dp,
-        bottomEnd = if (isUser) 6.dp else 18.dp
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (isUser) 20.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 20.dp
     )
 
     Column(
@@ -663,10 +671,10 @@ private fun MessageBubble(
                             listOf(LilTorchColors.Rose.copy(alpha = 0.16f), LilTorchColors.Rose.copy(alpha = 0.10f))
                         )
                         isUser -> Brush.linearGradient(
-                            listOf(LilTorchColors.Indigo, LilTorchColors.Violet.copy(alpha = 0.92f))
+                            listOf(LilTorchColors.Indigo, LilTorchColors.Violet)
                         )
-                        else -> Brush.linearGradient(
-                            listOf(surfaceExtras.glassBackground, MaterialTheme.colorScheme.surface)
+                        else -> Brush.verticalGradient(
+                            listOf(surfaceExtras.cardGradientTop, surfaceExtras.cardGradientBottom)
                         )
                     }
                 )
@@ -678,9 +686,15 @@ private fun MessageBubble(
                             else surfaceExtras.hairlineBorder,
                             bubbleShape
                         )
-                    } else Modifier
+                    } else {
+                        Modifier.border(
+                            1.dp,
+                            LilTorchColors.Periwinkle.copy(alpha = 0.25f),
+                            bubbleShape
+                        )
+                    }
                 )
-                .padding(horizontal = 14.dp, vertical = 11.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             if (isUser) {
                 Column {
@@ -698,7 +712,7 @@ private fun MessageBubble(
                             imageVector = Icons.Outlined.LocalFireDepartment,
                             contentDescription = null,
                             tint = LilTorchColors.Periwinkle,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
                             text = "LilTorch AI",
@@ -714,19 +728,30 @@ private fun MessageBubble(
                     MarkdownText(markdown = message.content)
                     val cites = message.metrics?.citations.orEmpty()
                     if (cites.isNotEmpty()) {
-                        Text(
-                            text = if (showCitations) "Hide sources (${cites.size})" else "Show sources (${cites.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LilTorchColors.Periwinkle,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clickable { showCitations = !showCitations }
-                        )
+                        ) {
+                            Text(
+                                text = if (showCitations) "Hide sources (${cites.size})" else "Show sources (${cites.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LilTorchColors.Periwinkle
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                tint = LilTorchColors.Periwinkle,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                         AnimatedVisibility(visible = showCitations) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.25f))
-                                    .padding(8.dp),
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(surfaceExtras.codeBlockBackground)
+                                    .border(1.dp, surfaceExtras.hairlineBorder, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 message.metrics?.retrievalEngine?.let { eng ->
@@ -740,7 +765,7 @@ private fun MessageBubble(
                                     Text(
                                         text = "• $cite",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = LilTorchColors.DarkTextSecondary
                                     )
                                 }
                             }
