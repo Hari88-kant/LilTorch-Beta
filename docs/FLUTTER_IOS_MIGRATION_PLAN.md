@@ -1,5 +1,5 @@
 # LilTorch cross-platform migration plan
-**Status:** planning and baseline audit only; no Flutter or iOS implementation yet.
+**Status:** baseline audit complete; user authorized immediate Flutter/iOS preview implementation in a separate sibling app. See [Flutter preview](../flutter_app/README.md) for scope, build commands, and parity gaps. Production Android is unchanged; device gates still apply.
 **Baseline:** `037957d6e39fcb36c1de0bcd337d88f6b6d5817f` (Android `0.3.1-alpha`, 2026-12-26 CI). Preserve `main` and its rolling release until acceptance gates pass.
 
 ## 1. Verified repository baseline
