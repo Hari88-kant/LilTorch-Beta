@@ -35,9 +35,29 @@ jobs:
       - name: Resolve Dart/Flutter dependencies
         run: flutter pub get
       - name: Static analysis
-        run: flutter analyze
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-pub 2>&1 | tee /tmp/analyze.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            grep -E 'error|warning|info' /tmp/analyze.log | head -n 30 | while IFS= read -r line; do
+              echo "::error title=flutter analyze::$line"
+            done
+          fi
+          exit "$rc"
       - name: Unit and widget tests
-        run: flutter test --reporter expanded
+        shell: bash
+        run: |
+          set +e
+          flutter test --no-pub --reporter expanded 2>&1 | tee /tmp/test.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/test.log | while IFS= read -r line; do
+              echo "::error title=flutter test::$line"
+            done
+          fi
+          exit "$rc"
 
   android-preview:
     runs-on: ubuntu-latest
