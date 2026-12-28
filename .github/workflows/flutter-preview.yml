@@ -88,11 +88,35 @@ jobs:
           yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMGR" --sdk_root="$SDK_ROOT" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
       - name: Bootstrap Android shell and pinned llama.cpp b13630
-        run: bash tool/bootstrap.sh android
+        shell: bash
+        run: |
+          set +e
+          bash tool/bootstrap.sh android 2>&1 | tee /tmp/android_boot.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 25 /tmp/android_boot.log | while IFS= read -r l; do echo "::error title=android-bootstrap::$l"; done
+          fi
+          exit "$rc"
       - name: Build Android ARM64 preview APK
-        run: flutter build apk --debug --target-platform android-arm64
+        shell: bash
+        run: |
+          set +e
+          flutter build apk --debug --target-platform android-arm64 2>&1 | tee /tmp/apk.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/apk.log | while IFS= read -r l; do echo "::error title=android-apk::$l"; done
+          fi
+          exit "$rc"
       - name: Build Android ARM64 preview AAB
-        run: flutter build appbundle --release --target-platform android-arm64
+        shell: bash
+        run: |
+          set +e
+          flutter build appbundle --release --target-platform android-arm64 2>&1 | tee /tmp/aab.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/aab.log | while IFS= read -r l; do echo "::error title=android-aab::$l"; done
+          fi
+          exit "$rc"
       - name: Generate artifact SHA-256 checksums
         run: |
           sha256sum build/app/outputs/flutter-apk/app-debug.apk > build/android-preview.sha256
@@ -126,11 +150,35 @@ jobs:
           cmake --version
           pod --version
       - name: Bootstrap iOS shell and build llama.cpp b13630 XCFramework
-        run: bash tool/bootstrap.sh ios
+        shell: bash
+        run: |
+          set +e
+          bash tool/bootstrap.sh ios 2>&1 | tee /tmp/ios_boot.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/ios_boot.log | while IFS= read -r l; do echo "::error title=ios-bootstrap::$l"; done
+          fi
+          exit "$rc"
       - name: Build iOS Simulator smoke bundle
-        run: flutter build ios --simulator --debug
+        shell: bash
+        run: |
+          set +e
+          flutter build ios --simulator --debug 2>&1 | tee /tmp/ios_sim.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/ios_sim.log | while IFS= read -r l; do echo "::error title=ios-sim::$l"; done
+          fi
+          exit "$rc"
       - name: Build unsigned iOS device bundle
-        run: flutter build ios --release --no-codesign
+        shell: bash
+        run: |
+          set +e
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios_rel.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            tail -n 30 /tmp/ios_rel.log | while IFS= read -r l; do echo "::error title=ios-release::$l"; done
+          fi
+          exit "$rc"
       - name: Archive unsigned Runner.app and generate SHA-256
         run: |
           ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/LilTorch-iOS-unsigned.zip

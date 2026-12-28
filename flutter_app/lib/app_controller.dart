@@ -286,7 +286,7 @@ class AppController extends ChangeNotifier {
         importedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
       models = [record, ...models];
-      settings = settings.copyWith(activeModelId = record.id);
+      settings = settings.copyWith(activeModelId: record.id);
       await _store?.saveModels(models);
       await _store?.saveSettings(settings);
       statusMessage = 'Imported ${record.name}.';
@@ -363,7 +363,7 @@ class AppController extends ChangeNotifier {
         importedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
       models = [record, ...models];
-      settings = settings.copyWith(activeModelId = record.id);
+      settings = settings.copyWith(activeModelId: record.id);
       await _store?.saveModels(models);
       await _store?.saveSettings(settings);
       statusMessage = 'Download complete. Verify SHA-256 before loading.';
@@ -450,7 +450,7 @@ class AppController extends ChangeNotifier {
       activeBackend = backend;
       loadedModelId = model.id;
       lastStats = await runtime.getStats();
-      settings = settings.copyWith(activeModelId = model.id);
+      settings = settings.copyWith(activeModelId: model.id);
       await _store?.saveSettings(settings);
       _resetIdleTimer();
       statusMessage = 'Loaded on $backend (${lastStats.loadMs} ms).';
