@@ -136,7 +136,7 @@ jobs:
           if-no-files-found: error
 
   ios-preview:
-    runs-on: macos-14
+    runs-on: macos-26
     needs: flutter-test
     defaults:
       run:
