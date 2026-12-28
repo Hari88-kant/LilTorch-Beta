@@ -11,7 +11,13 @@
   - Extended iOS (`LilTorchNativePlugin.mm`, `liltorch_native.podspec`) with `UIDocumentPickerViewController`, `PHPickerViewController`, `PDFKit`, `Vision` `VNRecognizeTextRequest` OCR, `MTLCreateSystemDefaultDevice` probe, `ProcessInfo.thermalState`, `os_proc_available_memory()`, `CommonCrypto` SHA-256, and honest reporting of unavailable iOS battery temperature & separate Core ML/ANE requirements.
 - **Flutter App (`flutter_app/lib/`)**:
   - Replaced single-file preview with modular 5-tab architecture (`Chat`, `Models`, `Docs`, `Metrics`, `Settings`), OLED Black / Charcoal / Light themes, visible bordered composer, Markdown + code copy, conversation search/rename/delete/Markdown export, resumable HTTPS downloader, GGUF header inspection, atomic JSON persistence, bounded OOXML DOCX/XLSX + CSV/TSV + BM25 RAG retrieval with `<untrusted_document_evidence>` prompt-injection guard, and expanded unit/widget tests (`runtime_test.dart`, `core_services_test.dart`).
-- **Pending Verification**: Physical-device testing on Snapdragon (`RMX3853`), MediaTek Dimensity, and Apple A-series iPhone (signed build required for physical iOS install), plus Android ML Kit OCR binding inside the Flutter bridge.
+- **Verified CI Runs (`plan/flutter-ios-migration`)**:
+  - `LilTorch Android CI` (`52328759950`, commit `345aec8c`): **PASS** (`main` and `latest-build` untouched).
+  - `flutter-test` (`52328759957` / `161842070032`): **PASS** (1m05s — `pub get`, `analyze`, `test`).
+  - `android-preview` (`52328759957` / `161842883825`): **PASS** (7m42s — ARM64 `app-debug.apk` + `app-release.aab` + SHA-256; artifact `18062949010`, 67.6 MB).
+  - `ios-preview` on `macos-26` (`52325295092`): built `llama.cpp` `b13630` XCFramework cleanly; `ios-sim` hit `_llama_sampler_init_{temp,greedy,dist}` linker gap, fixed in `liltorch_native.podspec` (`345aec8c`). Re-run `161842883735` timed out acquiring a `macos-26` runner from GitHub's pool.
+  - Full ledger: `docs/FLUTTER_IOS_VALIDATION_REPORT.md`.
+- **Pending Verification**: Re-run `ios-preview` (`gh run rerun 52328759957 --failed`) when `macos-26` capacity clears; physical-device testing on Snapdragon (`RMX3853`), MediaTek Dimensity, and signed Apple A-series iPhone; Android ML Kit OCR binding inside the Flutter bridge.
 
 ## v0.3.1-alpha — Composer Text Box Fix, Persistent APK Updates & UI Polish
 - **Fixed chat composer text box & Android 16 IME insets**:
