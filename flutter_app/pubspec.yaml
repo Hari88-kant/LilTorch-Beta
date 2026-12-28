@@ -1,18 +1,21 @@
 name: liltorch_flutter
-description: LilTorch local AI cross-platform preview.
+description: LilTorch privacy-first offline AI cross-platform app (Android & iOS).
 publish_to: none
-version: 0.4.0-dev.1+1
+version: 0.4.0-dev.2+2
+
 environment:
   sdk: '>=3.8.0 <4.0.0'
+
 dependencies:
   flutter:
     sdk: flutter
-  file_picker: 10.3.11
   path_provider: 2.1.5
   liltorch_native:
     path: packages/liltorch_native
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
 flutter:
   uses-material-design: true

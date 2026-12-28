@@ -1,5 +1,18 @@
 # LilTorch Mobile — Development Changelog
 
+## v0.4.0-dev.2 (`plan/flutter-ios-migration`) — Flutter Cross-Platform Upgrade, iOS Native Bridge & CI Security Fix
+- **CI Fixes**:
+  - Fixed `scripts/verify_project_static.py` to accept `dev.liltorch.nativebridge` under `flutter_app/packages/liltorch_native/` (resolved `LilTorch Android CI` exit code 1 from `1e29edb`).
+  - Removed retracted `file_picker: 10.3.11` (and avoided vulnerable `<= 10.3.10`, **CVE-2026-38093** CWE-22 path traversal). Replaced with hardened native OS pickers inside `liltorch_native` (Android SAF `ACTION_OPEN_DOCUMENT` / `MediaStore.ACTION_PICK_IMAGES` with strict `DISPLAY_NAME` sanitization + canonical path check; iOS `UIDocumentPickerViewController` + `PHPickerViewController`).
+  - Updated `.github/workflows/flutter-preview.yml` to run on `plan/flutter-ios-migration` pushes with `flutter analyze`, `flutter test`, Android ARM64 APK + AAB + SHA-256 checksums, and macOS iOS Simulator + unsigned device bundle (`--release --no-codesign`) + SHA-256 checksums.
+- **Native Runtime Bridge (`packages/liltorch_native/`)**:
+  - Hardened `LilTorchCore.cpp` with `lt_cancel()` checked during both prompt prefill and token decode, `lt_configure(ctx, threads, temp, top_p)`, `lt_load_ex(..., use_mmap)`, and `lt_stats` real timing metrics using verified `llama.cpp` `b13630` APIs.
+  - Extended Android (`LilTorchNativePlugin.kt`, `jni.cpp`) with native pickers, `onTrimMemory` (ignoring normal `UI_HIDDEN`), `PowerManager`/`BatteryManager` telemetry, API 35+ `PdfRenderer` text extraction, and streaming `MessageDigest` SHA-256.
+  - Extended iOS (`LilTorchNativePlugin.mm`, `liltorch_native.podspec`) with `UIDocumentPickerViewController`, `PHPickerViewController`, `PDFKit`, `Vision` `VNRecognizeTextRequest` OCR, `MTLCreateSystemDefaultDevice` probe, `ProcessInfo.thermalState`, `os_proc_available_memory()`, `CommonCrypto` SHA-256, and honest reporting of unavailable iOS battery temperature & separate Core ML/ANE requirements.
+- **Flutter App (`flutter_app/lib/`)**:
+  - Replaced single-file preview with modular 5-tab architecture (`Chat`, `Models`, `Docs`, `Metrics`, `Settings`), OLED Black / Charcoal / Light themes, visible bordered composer, Markdown + code copy, conversation search/rename/delete/Markdown export, resumable HTTPS downloader, GGUF header inspection, atomic JSON persistence, bounded OOXML DOCX/XLSX + CSV/TSV + BM25 RAG retrieval with `<untrusted_document_evidence>` prompt-injection guard, and expanded unit/widget tests (`runtime_test.dart`, `core_services_test.dart`).
+- **Pending Verification**: Physical-device testing on Snapdragon (`RMX3853`), MediaTek Dimensity, and Apple A-series iPhone (signed build required for physical iOS install), plus Android ML Kit OCR binding inside the Flutter bridge.
+
 ## v0.3.1-alpha — Composer Text Box Fix, Persistent APK Updates & UI Polish
 - **Fixed chat composer text box & Android 16 IME insets**:
   - Updated `LilTorchRoot` (`LilTorchNavHost.kt`) to handle edge-to-edge `WindowInsets.ime` cleanly on Android 15/16 (hides bottom `NavigationBar` while keyboard is open, applies `.imePadding()` without double inset gap, and auto-scrolls messages).

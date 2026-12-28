@@ -64,5 +64,21 @@ Modular `InferenceBackend` implementations:
 
 ## 6. Verification & Known Limitations
 
-- **Verified in CI**: Static XML/Kotlin/JNI checks, all 12 JVM unit test suites (including `DocumentIntelligenceTest`, `FileSignatureValidatorTest`, `ImageAndBackendTest`), Debug APK & unsigned Release APK compilation.
+- **Verified in CI (`main` / `v0.3.1-alpha`)**: Static XML/Kotlin/JNI checks, all 12 JVM unit test suites (including `DocumentIntelligenceTest`, `FileSignatureValidatorTest`, `ImageAndBackendTest`), signed Debug & Release APKs with `apksigner` verification.
 - **Not yet run on physical hardware**: Airplane-mode E2E testing, real APK RAM/tok/s/TTFT before-vs-after measurements, Hexagon `HTP0` sandbox verification, OCR accuracy benchmarking on real Tamil/receipt photos, and MediaTek Dimensity hardware evaluation.
+
+## 7. Cross-Platform Flutter & iOS Architecture (`plan/flutter-ios-migration`)
+
+- **Isolation**: `flutter_app/` is developed on branch `plan/flutter-ios-migration` as a sibling preview (`0.4.0-dev.2+2`). The production Kotlin Android app (`dev.liltorch.mobile`, `0.3.1-alpha`) and `main` branch remain untouched until regression and physical-device acceptance gates pass.
+- **Dependency Security Fix (`file_picker` CVE-2026-38093)**:
+  - `file_picker: 10.3.11` was **retracted** on pub.dev, and versions `<= 10.3.10` are affected by **CVE-2026-38093** (CWE-22 path traversal via unsanitized `DISPLAY_NAME`).
+  - Rather than downgrading to a vulnerable release, `file_picker` was **removed completely** and replaced with hardened native OS pickers inside `packages/liltorch_native/`:
+    - Android: SAF `ACTION_OPEN_DOCUMENT` & API 33+ `MediaStore.ACTION_PICK_IMAGES` with strict `sanitizeFilename(...)`, canonical path containment checks, streaming byte-cap copy, and zero unrestricted storage permissions.
+    - iOS: `UIDocumentPickerViewController` (security-scoped URL access) & `PHPickerViewController`, plus `UIFileSharingEnabled` / `LSSupportsOpeningDocumentsInPlace` in `Info.plist`.
+- **Shared Versioned Bridge (`dev.liltorch/runtime.v1`)**:
+  - `LilTorchCore.cpp` uses verified `llama.cpp` `b13630` APIs (`feee865ca632e12074ea7bf8b40f4ea4b4de5499`), including `llama_batch_ext`, `llama_process`, `LLAMA_LOAD_MODE_MMAP`, configurable `context_length`/`threads`/`temperature`/`top_p`, atomic `lt_cancel()` checked during both prefill and decode, and real `lt_stats` timings (`load_ms`, `prefill_ms`, `decode_ms`, token counts).
+  - Android exposes portable ARM64 CPU only (never reports Hexagon/OpenCL/MediaTek NPU active from the Flutter preview bridge), real `PowerManager.currentThermalStatus`, `BatteryManager`, `ActivityManager.MemoryInfo`, API 35+ `PdfRenderer.Page.getTextContents()`, and streaming `MessageDigest` SHA-256.
+  - iOS compiles `llama.xcframework` (`build-xcframework.sh ios-device ios-sim`) with Apple ARM64 CPU default and optional Metal GPU request (`MTLCreateSystemDefaultDevice()`). **Explicitly notes that Metal/GGUF does NOT use Apple Neural Engine** (ANE requires separate Core ML models). Uses `PDFKit`, `VNRecognizeTextRequest` Vision OCR (explicitly labeled OCR-based text only), `ProcessInfo.thermalState`, `os_proc_available_memory()`, `CommonCrypto` SHA-256, and reports battery temperature as unavailable via public iOS APIs.
+- **Offline Flutter Workspace (`flutter_app/lib/`)**:
+  - 5-tab adaptive UI (`Chat`, `Models`, `Docs`, `Metrics`, `Settings`) with OLED Black, Charcoal, and Light themes, glass-inspired cards, visible bordered composer, Markdown + copyable code blocks, history search/rename/delete/Markdown export, resumable HTTPS downloader (user-initiated only), GGUF header inspection, atomic JSON persistence, bounded ZIP/OOXML DOCX/XLSX parser, CSV/TSV deterministic math (`SUM`/`AVG`/`MIN`/`MAX`/`COUNT`), and BM25 RAG retrieval with `<untrusted_document_evidence>` prompt-injection guard and citations.
+

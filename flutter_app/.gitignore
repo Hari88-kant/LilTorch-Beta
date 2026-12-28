@@ -1,8 +1,8 @@
 .dart_tool/
 build/
 .flutter-plugins-dependencies
-android/
-ios/
+/android/
+/ios/
 .metadata
 packages/liltorch_native/android/vendor/
 packages/liltorch_native/ios/Frameworks/
