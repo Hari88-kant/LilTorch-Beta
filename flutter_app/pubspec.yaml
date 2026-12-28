@@ -1,0 +1,20 @@
+name: liltorch_flutter
+description: LilTorch local AI cross-platform preview.
+publish_to: none
+version: 0.4.0-dev.1+1
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  file_picker: 10.3.8
+  path_provider: 2.1.5
+  liltorch_native:
+    path: packages/liltorch_native
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
