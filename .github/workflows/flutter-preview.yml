@@ -161,6 +161,13 @@ jobs:
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             tail -n 30 /tmp/ios_boot.log | while IFS= read -r l; do echo "::error title=ios-bootstrap::$l"; done
+          else
+            ls -la packages/liltorch_native/ios/Frameworks/llama.xcframework/ | head -n 20
+            for slice in packages/liltorch_native/ios/Frameworks/llama.xcframework/*/llama.framework/llama; do
+              [ -f "$slice" ] || continue
+              echo "::notice title=xcframework::$slice -> $(lipo -info "$slice" 2>&1)"
+              echo "::notice title=xcframework-syms::$(nm -gU "$slice" 2>/dev/null | grep -c 'llama_sampler_init_' || true) sampler_init symbols, $(nm -gU "$slice" 2>/dev/null | grep -c 'llama_batch_ext' || true) batch_ext symbols"
+            done
           fi
           exit "$rc"
       - name: Build iOS Simulator smoke bundle
@@ -170,7 +177,8 @@ jobs:
           flutter build ios --simulator --debug 2>&1 | tee /tmp/ios_sim.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/ios_sim.log | while IFS= read -r l; do echo "::error title=ios-sim::$l"; done
+            grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_sim.log | head -n 25 | while IFS= read -r l; do echo "::error title=ios-sim::$l"; done
+            tail -n 10 /tmp/ios_sim.log | while IFS= read -r l; do echo "::error title=ios-sim-tail::$l"; done
           fi
           exit "$rc"
       - name: Build unsigned iOS device bundle
@@ -180,7 +188,8 @@ jobs:
           flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios_rel.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/ios_rel.log | while IFS= read -r l; do echo "::error title=ios-release::$l"; done
+            grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_rel.log | head -n 25 | while IFS= read -r l; do echo "::error title=ios-release::$l"; done
+            tail -n 10 /tmp/ios_rel.log | while IFS= read -r l; do echo "::error title=ios-release-tail::$l"; done
           fi
           exit "$rc"
       - name: Archive unsigned Runner.app and generate SHA-256

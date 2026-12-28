@@ -11,7 +11,14 @@ Pod::Spec.new do |s|
   s.dependency 'Flutter'
   s.platform = :ios, '16.4'
   s.vendored_frameworks = 'Frameworks/llama.xcframework'
+  s.preserve_paths = 'Frameworks/llama.xcframework'
   s.frameworks = 'Foundation', 'UIKit', 'Metal', 'Accelerate', 'PDFKit', 'Vision', 'PhotosUI', 'UniformTypeIdentifiers', 'CoreGraphics'
   s.libraries = 'c++'
-  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17' }
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]' => '$(inherited) "$(PODS_TARGET_SRCROOT)/Frameworks/llama.xcframework/ios-arm64"',
+    'FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]' => '$(inherited) "$(PODS_TARGET_SRCROOT)/Frameworks/llama.xcframework/ios-arm64_x86_64-simulator"',
+    'OTHER_LDFLAGS' => '$(inherited) -framework llama'
+  }
 end
