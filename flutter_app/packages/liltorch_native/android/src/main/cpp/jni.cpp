@@ -70,7 +70,7 @@ extern "C" JNIEXPORT jlongArray JNICALL
 Java_dev_liltorch_nativebridge_LilTorchNativePlugin_statsNative(JNIEnv *e, jobject) {
     lt_stats s{};
     lt_get_stats(&s);
-    jlong values[11] = {
+    jlong values[13] = {
         s.load_ms,
         s.prefill_ms,
         s.decode_ms,
@@ -81,10 +81,12 @@ Java_dev_liltorch_nativebridge_LilTorchNativePlugin_statsNative(JNIEnv *e, jobje
         s.model_layers,
         s.model_size_bytes,
         s.gpu_layers_requested,
-        s.gpu_offload_supported
+        s.gpu_offload_supported,
+        s.kv_reused_tokens,
+        s.ctx_reused
     };
-    jlongArray arr = e->NewLongArray(11);
-    if (arr) e->SetLongArrayRegion(arr, 0, 11, values);
+    jlongArray arr = e->NewLongArray(13);
+    if (arr) e->SetLongArrayRegion(arr, 0, 13, values);
     return arr;
 }
 
@@ -101,6 +103,11 @@ Java_dev_liltorch_nativebridge_LilTorchNativePlugin_cancelNative(JNIEnv *, jobje
 extern "C" JNIEXPORT void JNICALL
 Java_dev_liltorch_nativebridge_LilTorchNativePlugin_resetNative(JNIEnv *, jobject) {
     lt_reset();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_liltorch_nativebridge_LilTorchNativePlugin_trimMemoryNative(JNIEnv *, jobject) {
+    lt_trim_memory();
 }
 
 extern "C" JNIEXPORT void JNICALL

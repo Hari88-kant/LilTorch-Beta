@@ -116,30 +116,39 @@ class ModelsScreen extends StatelessWidget {
               ),
             ),
 
-          if (c.isBusy && c.statusMessage.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: GlassCard(
-                borderColor: LilTorchPalette.indigo.withValues(alpha: 0.45),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(c.statusMessage),
-                    const SizedBox(height: 6),
-                    LinearProgressIndicator(
-                      value: c.downloadProgress > 0 ? c.downloadProgress : null,
-                    ),
-                    if (c.downloadProgress > 0)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: c.cancelDownload,
-                          child: const Text('Cancel'),
-                        ),
+          if (c.isBusy)
+            ValueListenableBuilder<String>(
+              valueListenable: c.statusMessageNotifier,
+              builder: (_, msg, _) {
+                if (msg.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: GlassCard(
+                    borderColor: LilTorchPalette.indigo.withValues(alpha: 0.45),
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: c.downloadProgressNotifier,
+                      builder: (_, prog, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(msg),
+                          const SizedBox(height: 6),
+                          LinearProgressIndicator(
+                            value: prog > 0 ? prog : null,
+                          ),
+                          if (prog > 0)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: c.cancelDownload,
+                                child: const Text('Cancel'),
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
 
           if (c.errorBanner != null)
@@ -276,6 +285,7 @@ class ModelsScreen extends StatelessWidget {
     final urlCtrl = TextEditingController();
     final nameCtrl =
         TextEditingController(text: GgufInspector.qwen25RefName);
+    final shaCtrl = TextEditingController();
     showDialog<void>(
       context: context,
       builder: (dCtx) => AlertDialog(
@@ -285,7 +295,8 @@ class ModelsScreen extends StatelessWidget {
           children: [
             const Text(
               'Enter an HTTPS URL from a trusted publisher. Downloads resume '
-              'automatically via HTTP Range and verify the GGUF header before activation.',
+              'with Range/If-Range/Content-Range validation and verify the GGUF header '
+              '(and optional SHA-256) before activation.',
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -301,6 +312,14 @@ class ModelsScreen extends StatelessWidget {
               controller: nameCtrl,
               decoration: const InputDecoration(labelText: 'Filename (.gguf)'),
             ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: shaCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Expected SHA-256 (optional)',
+                hintText: '64 hex chars',
+              ),
+            ),
           ],
         ),
         actions: [
@@ -311,7 +330,11 @@ class ModelsScreen extends StatelessWidget {
           FilledButton(
             onPressed: () {
               Navigator.pop(dCtx);
-              controller.downloadModelFromUrl(urlCtrl.text, nameCtrl.text);
+              controller.downloadModelFromUrl(
+                urlCtrl.text,
+                nameCtrl.text,
+                expectedSha256: shaCtrl.text,
+              );
             },
             child: const Text('Download'),
           ),

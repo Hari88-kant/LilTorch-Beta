@@ -82,7 +82,7 @@ static NSString *LTHwMachine(void) {
 
 - (void)handleMemoryWarning {
     lt_cancel();
-    dispatch_async([LilTorchNativePlugin worker], ^{ lt_reset(); });
+    dispatch_async([LilTorchNativePlugin worker], ^{ lt_trim_memory(); });
 }
 
 - (void)handleThermalChange {
@@ -196,7 +196,9 @@ static NSString *LTHwMachine(void) {
                     @"modelLayers": @(s.model_layers),
                     @"modelSizeBytes": @(s.model_size_bytes),
                     @"gpuLayersRequested": @(s.gpu_layers_requested),
-                    @"gpuOffloadSupported": @(s.gpu_offload_supported != 0)
+                    @"gpuOffloadSupported": @(s.gpu_offload_supported != 0),
+                    @"kvReusedTokens": @(s.kv_reused_tokens),
+                    @"ctxReused": @(s.ctx_reused != 0)
                 };
             } else if ([call.method isEqualToString:@"getCapabilities"]) {
                 value = [self probeCapabilities];
@@ -221,6 +223,8 @@ static NSString *LTHwMachine(void) {
                 }
             } else if ([call.method isEqualToString:@"reset"]) {
                 lt_reset();
+            } else if ([call.method isEqualToString:@"trimMemory"]) {
+                lt_trim_memory();
             } else if ([call.method isEqualToString:@"unload"]) {
                 lt_unload();
             } else {

@@ -33,6 +33,12 @@ class AppController extends ChangeNotifier {
 
   String? activeBackend;
   String? loadedModelId;
+  bool? _loadedMetal;
+  bool? _loadedMmap;
+  int? _configuredCtx;
+  int? _configuredThreads;
+  double? _configuredTemp;
+  double? _configuredTopP;
   bool isBusy = false;
   bool isGenerating = false;
   bool stopRequested = false;
@@ -41,6 +47,13 @@ class AppController extends ChangeNotifier {
   String? errorBanner;
   String lastRationale = 'Select or import a local GGUF model to start.';
   final ValueNotifier<String> streamingText = ValueNotifier<String>('');
+  final ValueNotifier<ThemePreference> themeNotifier =
+      ValueNotifier<ThemePreference>(ThemePreference.oledBlack);
+  final ValueNotifier<Map<String, dynamic>> telemetryNotifier =
+      ValueNotifier<Map<String, dynamic>>(const {});
+  final ValueNotifier<double> downloadProgressNotifier =
+      ValueNotifier<double>(0.0);
+  final ValueNotifier<String> statusMessageNotifier = ValueNotifier<String>('');
 
   static const _systemPrompt =
       'You are LilTorch, a privacy-first offline assistant. '
@@ -50,6 +63,20 @@ class AppController extends ChangeNotifier {
 
   bool get isModelLoaded => activeBackend != null && loadedModelId != null;
   bool get isIos => capabilities['platform'] == 'ios';
+
+  void _setStatus(String msg) {
+    statusMessage = msg;
+    if (statusMessageNotifier.value != msg) {
+      statusMessageNotifier.value = msg;
+    }
+  }
+
+  void _setDownloadProgress(double p) {
+    downloadProgress = p;
+    if ((downloadProgressNotifier.value - p).abs() >= 0.005 || p == 0 || p == 1) {
+      downloadProgressNotifier.value = p;
+    }
+  }
 
   ModelRecord? get activeModel {
     final targetId = loadedModelId ?? settings.activeModelId;
@@ -78,6 +105,7 @@ class AppController extends ChangeNotifier {
       if (supportPath != null && supportPath.isNotEmpty) {
         _store = PersistenceStore(Directory(supportPath));
         settings = await _store!.loadSettings();
+        themeNotifier.value = settings.themePreference;
         conversations = await _store!.loadConversations();
         models = await _store!.loadModels();
         documents = await _store!.loadDocuments();
@@ -96,7 +124,10 @@ class AppController extends ChangeNotifier {
 
   void _startTelemetryLoop() {
     _telemetryTimer?.cancel();
-    _telemetryTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    final interval = isGenerating
+        ? const Duration(seconds: 3)
+        : const Duration(seconds: 5);
+    _telemetryTimer = Timer.periodic(interval, (_) async {
       await refreshTelemetry();
     });
   }
@@ -117,14 +148,16 @@ class AppController extends ChangeNotifier {
     try {
       capabilities = await runtime.getCapabilities();
     } catch (_) {}
-    await refreshTelemetry();
+    await refreshTelemetry(notifyAll: false);
     _updateRationale();
     notifyListeners();
   }
 
-  Future<void> refreshTelemetry() async {
+  Future<void> refreshTelemetry({bool notifyAll = false}) async {
+    var thermalPaused = false;
     try {
       telemetry = await runtime.getTelemetry();
+      telemetryNotifier.value = Map<String, dynamic>.from(telemetry);
       if (isGenerating &&
           RuntimePolicy.shouldPauseForThermals(
             settings: settings,
@@ -134,10 +167,13 @@ class AppController extends ChangeNotifier {
         await runtime.cancel();
         errorBanner =
             'Generation paused by thermal guardrail to keep the device cool.';
+        thermalPaused = true;
       }
     } catch (_) {}
     _updateRationale();
-    notifyListeners();
+    if (notifyAll || thermalPaused) {
+      notifyListeners();
+    }
   }
 
   void _updateRationale() {
@@ -155,10 +191,33 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateSettings(AppSettings updated) async {
+    final themeChanged = settings.themePreference != updated.themePreference;
     settings = updated;
+    if (themeChanged) {
+      themeNotifier.value = updated.themePreference;
+    }
     _updateRationale();
     notifyListeners();
     await _store?.saveSettings(settings);
+  }
+
+  Future<void> _configureIfNeeded(ExecutionPlan plan) async {
+    if (_configuredCtx == plan.contextLength &&
+        _configuredThreads == plan.threads &&
+        _configuredTemp == settings.temperature &&
+        _configuredTopP == settings.topP) {
+      return;
+    }
+    await runtime.configure(
+      contextLength: plan.contextLength,
+      threads: plan.threads,
+      temperature: settings.temperature,
+      topP: settings.topP,
+    );
+    _configuredCtx = plan.contextLength;
+    _configuredThreads = plan.threads;
+    _configuredTemp = settings.temperature;
+    _configuredTopP = settings.topP;
   }
 
   Future<void> selectProfile(PerformanceProfile profile) async {
@@ -170,12 +229,7 @@ class AppController extends ChangeNotifier {
     );
     if (isModelLoaded && !isGenerating) {
       try {
-        await runtime.configure(
-          contextLength: plan.contextLength,
-          threads: plan.threads,
-          temperature: settings.temperature,
-          topP: settings.topP,
-        );
+        await _configureIfNeeded(plan);
       } catch (_) {}
     }
   }
@@ -187,11 +241,17 @@ class AppController extends ChangeNotifier {
     activeConversationId = null;
     draftAttachments = [];
     errorBanner = null;
+    if (isModelLoaded) {
+      unawaited(runtime.reset().catchError((_) {}));
+    }
     notifyListeners();
   }
 
   void selectConversation(String id) {
     if (isGenerating) return;
+    if (activeConversationId != id && isModelLoaded) {
+      unawaited(runtime.reset().catchError((_) {}));
+    }
     activeConversationId = id;
     errorBanner = null;
     notifyListeners();
@@ -212,6 +272,9 @@ class AppController extends ChangeNotifier {
     if (activeConversationId == id) {
       activeConversationId =
           conversations.isNotEmpty ? conversations.first.id : null;
+      if (isModelLoaded) {
+        unawaited(runtime.reset().catchError((_) {}));
+      }
     }
     notifyListeners();
     await _store?.saveConversations(conversations);
@@ -238,6 +301,15 @@ class AppController extends ChangeNotifier {
         'capabilities': capabilities,
         'telemetry': telemetry,
         'activeBackend': activeBackend,
+        'lastStats': {
+          'loadMs': lastStats.loadMs,
+          'prefillMs': lastStats.prefillMs,
+          'decodeMs': lastStats.decodeMs,
+          'promptTokens': lastStats.promptTokens,
+          'generatedTokens': lastStats.generatedTokens,
+          'kvReusedTokens': lastStats.kvReusedTokens,
+          'ctxReused': lastStats.ctxReused,
+        },
         'settings': settings.toJson(),
         'measuredBenchmarks': benchmarks.map((b) => b.toJson()).toList(),
         'note': 'Zero prompts, responses, or document contents included.',
@@ -248,6 +320,9 @@ class AppController extends ChangeNotifier {
     documents = [];
     draftAttachments = [];
     activeConversationId = null;
+    if (isModelLoaded) {
+      unawaited(runtime.reset().catchError((_) {}));
+    }
     await _store?.clearChatsAndDocs();
     notifyListeners();
   }
@@ -258,7 +333,7 @@ class AppController extends ChangeNotifier {
     if (isBusy || isGenerating) return;
     errorBanner = null;
     isBusy = true;
-    statusMessage = 'Waiting for OS file picker…';
+    _setStatus('Waiting for OS file picker…');
     notifyListeners();
     try {
       final picked = await runtime.pickFiles(
@@ -268,8 +343,7 @@ class AppController extends ChangeNotifier {
       );
       if (picked.isEmpty) return;
       final file = picked.first;
-      statusMessage = 'Inspecting GGUF header…';
-      notifyListeners();
+      _setStatus('Inspecting GGUF header…');
       final meta = await GgufInspector.inspectFile(file.path);
       if (!meta.valid) {
         errorBanner = meta.error ?? 'Invalid GGUF file.';
@@ -289,7 +363,7 @@ class AppController extends ChangeNotifier {
       settings = settings.copyWith(activeModelId: record.id);
       await _store?.saveModels(models);
       await _store?.saveSettings(settings);
-      statusMessage = 'Imported ${record.name}.';
+      _setStatus('Imported ${record.name}.');
     } catch (e) {
       errorBanner = 'Model import failed: $e';
     } finally {
@@ -298,7 +372,11 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> downloadModelFromUrl(String rawUrl, String fileName) async {
+  Future<void> downloadModelFromUrl(
+    String rawUrl,
+    String fileName, {
+    String? expectedSha256,
+  }) async {
     if (isBusy || isGenerating) return;
     errorBanner = null;
     final uri = Uri.tryParse(rawUrl.trim());
@@ -320,10 +398,12 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final trimmedSha = expectedSha256?.trim();
+    final hasExpectedSha = trimmedSha != null && trimmedSha.isNotEmpty;
 
     isBusy = true;
-    downloadProgress = 0;
-    statusMessage = 'Downloading $safeName…';
+    _setDownloadProgress(0);
+    _setStatus('Downloading $safeName…');
     notifyListeners();
     try {
       final dirs = await runtime.getDirectories();
@@ -334,15 +414,17 @@ class AppController extends ChangeNotifier {
       await downloader.downloadResumable(
         uri: uri,
         destination: dest,
+        expectedSha256: hasExpectedSha ? trimmedSha : null,
+        sha256Hasher: runtime.sha256File,
         onProgress: (received, total) {
           if (total > 0) {
-            downloadProgress = (received / total).clamp(0.0, 1.0);
-            statusMessage =
-                'Downloading ${formatBytes(received)} / ${formatBytes(total)}';
+            _setDownloadProgress((received / total).clamp(0.0, 1.0));
+            _setStatus(
+              'Downloading ${formatBytes(received)} / ${formatBytes(total)}',
+            );
           } else {
-            statusMessage = 'Downloading ${formatBytes(received)}…';
+            _setStatus('Downloading ${formatBytes(received)}…');
           }
-          notifyListeners();
         },
       );
       _activeDownloader = null;
@@ -360,19 +442,30 @@ class AppController extends ChangeNotifier {
         sizeBytes: size,
         ggufVersion: meta.version,
         architecture: meta.architecture,
+        sha256: hasExpectedSha ? trimmedSha.toLowerCase() : null,
+        verificationStatus: hasExpectedSha
+            ? GgufInspector.checkIntegrityStatus(
+                trimmedSha.toLowerCase(),
+                safeName,
+              )
+            : 'Unverified',
         importedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
       models = [record, ...models];
       settings = settings.copyWith(activeModelId: record.id);
       await _store?.saveModels(models);
       await _store?.saveSettings(settings);
-      statusMessage = 'Download complete. Verify SHA-256 before loading.';
+      _setStatus(
+        hasExpectedSha
+            ? 'Download complete & SHA-256 verified.'
+            : 'Download complete. Verify SHA-256 before loading.',
+      );
     } catch (e) {
       errorBanner = 'Download failed: $e';
     } finally {
       _activeDownloader = null;
       isBusy = false;
-      downloadProgress = 0;
+      _setDownloadProgress(0);
       notifyListeners();
     }
   }
@@ -386,7 +479,7 @@ class AppController extends ChangeNotifier {
     final idx = models.indexWhere((m) => m.id == modelId);
     if (idx < 0) return;
     isBusy = true;
-    statusMessage = 'Computing SHA-256 checksum…';
+    _setStatus('Computing SHA-256 checksum…');
     errorBanner = null;
     notifyListeners();
     try {
@@ -397,7 +490,7 @@ class AppController extends ChangeNotifier {
         verificationStatus: status,
       );
       await _store?.saveModels(models);
-      statusMessage = 'SHA-256: $status';
+      _setStatus('SHA-256: $status');
     } catch (e) {
       errorBanner = 'Checksum verification failed: $e';
     } finally {
@@ -409,12 +502,29 @@ class AppController extends ChangeNotifier {
   Future<void> loadModel(ModelRecord model) async {
     if (isBusy || isGenerating) return;
     errorBanner = null;
-    await refreshTelemetry();
+    await refreshTelemetry(notifyAll: false);
     final plan = RuntimePolicy.planExecution(
       settings: settings,
       capabilities: capabilities,
       telemetry: telemetry,
     );
+
+    // Skip full reload when identical model + backend options are already resident.
+    if (isModelLoaded &&
+        loadedModelId == model.id &&
+        _loadedMetal == plan.requestMetal &&
+        _loadedMmap == plan.useMmap) {
+      try {
+        await _configureIfNeeded(plan);
+        _resetIdleTimer();
+        _setStatus('Reusing loaded ${model.name} on $activeBackend.');
+        notifyListeners();
+        return;
+      } catch (_) {
+        // Fall through to fresh load if reuse fails.
+      }
+    }
+
     final availRam = (telemetry['availableRamBytes'] as num?)?.toInt() ?? 0;
     final admission = RuntimePolicy.checkMemoryAdmission(
       modelSizeBytes: model.sizeBytes,
@@ -428,20 +538,21 @@ class AppController extends ChangeNotifier {
     }
 
     isBusy = true;
-    statusMessage = 'Loading ${model.name}…';
+    _setStatus('Loading ${model.name}…');
     notifyListeners();
     try {
-      if (isModelLoaded) {
+      if (isModelLoaded && loadedModelId != model.id) {
         await runtime.unload();
         activeBackend = null;
         loadedModelId = null;
+        _loadedMetal = null;
+        _loadedMmap = null;
+        _configuredCtx = null;
+        _configuredThreads = null;
+        _configuredTemp = null;
+        _configuredTopP = null;
       }
-      await runtime.configure(
-        contextLength: plan.contextLength,
-        threads: plan.threads,
-        temperature: settings.temperature,
-        topP: settings.topP,
-      );
+      await _configureIfNeeded(plan);
       final backend = await runtime.load(
         model.path,
         metal: plan.requestMetal,
@@ -449,14 +560,18 @@ class AppController extends ChangeNotifier {
       );
       activeBackend = backend;
       loadedModelId = model.id;
+      _loadedMetal = plan.requestMetal;
+      _loadedMmap = plan.useMmap;
       lastStats = await runtime.getStats();
       settings = settings.copyWith(activeModelId: model.id);
       await _store?.saveSettings(settings);
       _resetIdleTimer();
-      statusMessage = 'Loaded on $backend (${lastStats.loadMs} ms).';
+      _setStatus('Loaded on $backend (${lastStats.loadMs} ms).');
     } catch (e) {
       activeBackend = null;
       loadedModelId = null;
+      _loadedMetal = null;
+      _loadedMmap = null;
       errorBanner = 'Load failed: $e';
     } finally {
       isBusy = false;
@@ -472,8 +587,14 @@ class AppController extends ChangeNotifier {
       await runtime.unload();
       activeBackend = null;
       loadedModelId = null;
+      _loadedMetal = null;
+      _loadedMmap = null;
+      _configuredCtx = null;
+      _configuredThreads = null;
+      _configuredTemp = null;
+      _configuredTopP = null;
       _idleTimer?.cancel();
-      statusMessage = 'Model unloaded.';
+      _setStatus('Model unloaded.');
     } catch (e) {
       errorBanner = 'Unload failed: $e';
     } finally {
@@ -524,6 +645,9 @@ class AppController extends ChangeNotifier {
               maxFileSizeMb: 50,
             );
       if (picked.isEmpty) return;
+      isBusy = true;
+      _setStatus('Indexing ${picked.length} file(s) in background…');
+      notifyListeners();
       for (final file in picked) {
         final doc = await _processPickedDocument(file);
         if (doc != null) {
@@ -543,9 +667,11 @@ class AppController extends ChangeNotifier {
         }
       }
       await _store?.saveDocuments(documents);
-      notifyListeners();
     } catch (e) {
       errorBanner = 'Attachment error: $e';
+    } finally {
+      isBusy = false;
+      _setStatus('');
       notifyListeners();
     }
   }
@@ -566,7 +692,8 @@ class AppController extends ChangeNotifier {
         var anyScanned = false;
         for (final p in res.pages) {
           if (p.isScanned) anyScanned = true;
-          if (p.text.trim().isNotEmpty) {
+          if (p.text.trim().isNotEmpty &&
+              chunks.length < DocumentIntelligence.maxTotalChunks) {
             chunks.add(
               DocumentChunk(
                 docId: id,
@@ -606,45 +733,13 @@ class AppController extends ChangeNotifier {
           warning: ocr.note,
         );
       }
-      if (ext == 'docx') {
-        final bytes = await File(file.path).readAsBytes();
-        return DocumentIntelligence.indexDocxBytes(
-          id: id,
-          name: file.name,
-          bytes: bytes,
-        );
-      }
-      if (ext == 'xlsx') {
-        final bytes = await File(file.path).readAsBytes();
-        return DocumentIntelligence.indexXlsxBytes(
-          id: id,
-          name: file.name,
-          bytes: bytes,
-        );
-      }
-      if (ext == 'csv' || ext == 'tsv') {
-        final content = await File(file.path).readAsString();
-        return DocumentIntelligence.indexDelimited(
-          id: id,
-          name: file.name,
-          content: content,
-          sizeBytes: file.sizeBytes,
-          delimiter: ext == 'tsv' ? '\t' : ',',
-          format: ext.toUpperCase(),
-        );
-      }
-      if (DocumentIntelligence.textExtensions.contains(ext)) {
-        final content = await File(file.path).readAsString();
-        return DocumentIntelligence.indexPlainText(
-          id: id,
-          name: file.name,
-          format: ext.toUpperCase(),
-          content: content,
-          sizeBytes: file.sizeBytes,
-        );
-      }
-      errorBanner = 'Unsupported file extension: .$ext';
-      return null;
+      // Run DOCX/XLSX/CSV/TSV/TXT/MD parsing & streaming indexing off the Flutter UI isolate.
+      return await DocumentIntelligence.parseFileOffUiThread(
+        id: id,
+        name: file.name,
+        extension: ext,
+        path: file.path,
+      );
     } catch (e) {
       errorBanner = 'Failed to parse ${file.name}: $e';
       return null;
@@ -678,7 +773,7 @@ class AppController extends ChangeNotifier {
     if (!isModelLoaded || isBusy || isGenerating) return;
     if (prompt.isEmpty && draftAttachments.isEmpty) return;
 
-    await refreshTelemetry();
+    await refreshTelemetry(notifyAll: false);
     if (RuntimePolicy.shouldPauseForThermals(
       settings: settings,
       telemetry: telemetry,
@@ -758,14 +853,14 @@ class AppController extends ChangeNotifier {
     final conv = conversations.firstWhere((c) => c.id == convId);
     final queryText = conv.messages.isNotEmpty ? conv.messages.last.content : '';
 
-    // Retrieve local RAG evidence when documents are attached or referenced.
+    // Retrieve local RAG evidence off the UI isolate when index is large.
     final targetDocs = currentAttachments.isNotEmpty
         ? documents
             .where((d) => currentAttachments.any((a) => a.id == d.id))
             .toList()
         : documents;
     final retrieval = targetDocs.isNotEmpty
-        ? DocumentIntelligence.retrieve(
+        ? await DocumentIntelligence.retrieveOffUiThread(
             query: queryText,
             documents: targetDocs,
           )
@@ -779,14 +874,18 @@ class AppController extends ChangeNotifier {
     final systemFull = retrieval.hasEvidence
         ? '$_systemPrompt\n\n${retrieval.contextBlock}'
         : _systemPrompt;
+    // Keep the most recent 16 messages (not the oldest 16) to preserve active context.
+    final recentMessages = conv.messages.length > 16
+        ? conv.messages.sublist(conv.messages.length - 16)
+        : conv.messages;
     final apiMessages = <Map<String, String>>[
       {'role': 'system', 'content': systemFull},
-      ...conv.messages.take(16).map(
-            (m) => {
-              'role': m.role == MessageRole.user ? 'user' : 'assistant',
-              'content': m.content,
-            },
-          ),
+      ...recentMessages.map(
+        (m) => {
+          'role': m.role == MessageRole.user ? 'user' : 'assistant',
+          'content': m.content,
+        },
+      ),
     ];
 
     final plan = RuntimePolicy.planExecution(
@@ -798,38 +897,42 @@ class AppController extends ChangeNotifier {
     isGenerating = true;
     stopRequested = false;
     streamingText.value = '';
+    _startTelemetryLoop();
     notifyListeners();
 
     final replyBuffer = StringBuffer();
     final sink = const Utf8Decoder(allowMalformed: true)
         .startChunkedConversion(StringConversionSink.fromStringSink(replyBuffer));
     var sinkClosed = false;
+    var failed = false;
     final sw = Stopwatch()..start();
     var ttftMs = 0;
     var lastEmit = 0;
+    var lastEmittedLen = 0;
     final usedOcr = retrieval.chunks.any((c) => c.isOcrBased);
 
     try {
-      await runtime.configure(
-        contextLength: plan.contextLength,
-        threads: plan.threads,
-        temperature: settings.temperature,
-        topP: settings.topP,
-      );
+      await _configureIfNeeded(plan);
       await runtime.begin(apiMessages, plan.maxTokens);
       while (!stopRequested) {
         final chunk = await runtime.next();
         if (chunk == null) break;
         if (ttftMs == 0) ttftMs = sw.elapsedMilliseconds;
         sink.add(chunk);
-        if (sw.elapsedMilliseconds - lastEmit >= 48) {
+        final intervalMs = replyBuffer.length > 600 ? 80 : 48;
+        if (sw.elapsedMilliseconds - lastEmit >= intervalMs &&
+            replyBuffer.length != lastEmittedLen) {
           streamingText.value = replyBuffer.toString();
           lastEmit = sw.elapsedMilliseconds;
+          lastEmittedLen = replyBuffer.length;
         }
       }
       sink.close();
       sinkClosed = true;
-      streamingText.value = replyBuffer.toString();
+      final finalText = replyBuffer.toString();
+      if (finalText.length != lastEmittedLen) {
+        streamingText.value = finalText;
+      }
       lastStats = await runtime.getStats();
 
       final metrics = InferenceMetrics(
@@ -845,7 +948,7 @@ class AppController extends ChangeNotifier {
         citations: retrieval.citations,
       );
 
-      final text = replyBuffer.toString().trim();
+      final text = finalText.trim();
       if (text.isNotEmpty) {
         final updatedConv = conversations.firstWhere((c) => c.id == convId);
         _updateConversation(
@@ -882,18 +985,26 @@ class AppController extends ChangeNotifier {
       }
       await _store?.saveConversations(conversations);
     } catch (e) {
+      failed = true;
       errorBanner = 'Generation failed: $e';
     } finally {
       if (!sinkClosed) sink.close();
-      try {
-        await runtime.reset();
-      } catch (e) {
-        activeBackend = null;
-        loadedModelId = null;
-        errorBanner = 'Runtime reset failed: $e';
+      // Preserve warm context & KV cache on clean turns so follow-up messages reuse prefix tokens.
+      // Reset KV cache (while keeping ctx allocated) only on cancellation or failure.
+      if (stopRequested || failed) {
+        try {
+          await runtime.reset();
+        } catch (e) {
+          activeBackend = null;
+          loadedModelId = null;
+          _loadedMetal = null;
+          _loadedMmap = null;
+          errorBanner = 'Runtime reset failed: $e';
+        }
       }
       isGenerating = false;
       streamingText.value = '';
+      _startTelemetryLoop();
       _resetIdleTimer();
       notifyListeners();
     }
@@ -912,6 +1023,10 @@ class AppController extends ChangeNotifier {
     _idleTimer?.cancel();
     _activeDownloader?.cancel();
     streamingText.dispose();
+    themeNotifier.dispose();
+    telemetryNotifier.dispose();
+    downloadProgressNotifier.dispose();
+    statusMessageNotifier.dispose();
     super.dispose();
   }
 }

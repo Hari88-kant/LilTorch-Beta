@@ -53,15 +53,12 @@ class _LilTorchAppState extends State<LilTorchApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _controller,
-      builder: (context, _) {
+    return ValueListenableBuilder<ThemePreference>(
+      valueListenable: _controller.themeNotifier,
+      builder: (context, pref, _) {
         final platformBrightness =
             WidgetsBinding.instance.platformDispatcher.platformBrightness;
-        final theme = buildLilTorchTheme(
-          _controller.settings.themePreference,
-          platformBrightness,
-        );
+        final theme = buildLilTorchTheme(pref, platformBrightness);
         return MaterialApp(
           title: 'LilTorch',
           debugShowCheckedModeBanner: false,
@@ -71,14 +68,29 @@ class _LilTorchAppState extends State<LilTorchApp> with WidgetsBindingObserver {
               final imeOpen = MediaQuery.viewInsetsOf(innerContext).bottom > 0;
               final tokens = LilTorchSurfaceTokens.of(innerContext);
               final pages = [
-                ChatScreen(
-                  controller: _controller,
-                  onOpenModels: () => setState(() => _tab = 1),
+                ListenableBuilder(
+                  listenable: _controller,
+                  builder: (_, _) => ChatScreen(
+                    controller: _controller,
+                    onOpenModels: () => setState(() => _tab = 1),
+                  ),
                 ),
-                ModelsScreen(controller: _controller),
-                WorkspaceScreen(controller: _controller),
-                MetricsScreen(controller: _controller),
-                SettingsScreen(controller: _controller),
+                ListenableBuilder(
+                  listenable: _controller,
+                  builder: (_, _) => ModelsScreen(controller: _controller),
+                ),
+                ListenableBuilder(
+                  listenable: _controller,
+                  builder: (_, _) => WorkspaceScreen(controller: _controller),
+                ),
+                ListenableBuilder(
+                  listenable: _controller,
+                  builder: (_, _) => MetricsScreen(controller: _controller),
+                ),
+                ListenableBuilder(
+                  listenable: _controller,
+                  builder: (_, _) => SettingsScreen(controller: _controller),
+                ),
               ];
               return Scaffold(
                 body: IndexedStack(index: _tab, children: pages),

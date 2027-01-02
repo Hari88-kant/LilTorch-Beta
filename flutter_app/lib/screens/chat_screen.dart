@@ -159,29 +159,36 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(height: 8),
 
             // Status / Error banners
-            if (c.isBusy && c.statusMessage.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: GlassCard(
-                  borderColor: LilTorchPalette.indigo.withValues(alpha: 0.45),
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+            if (c.isBusy)
+              ValueListenableBuilder<String>(
+                valueListenable: c.statusMessageNotifier,
+                builder: (context, msg, _) {
+                  if (msg.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassCard(
+                      borderColor:
+                          LilTorchPalette.indigo.withValues(alpha: 0.45),
+                      padding: const EdgeInsets.all(10),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              msg,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          c.statusMessage,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             if (c.errorBanner != null)
               Padding(
@@ -233,45 +240,47 @@ class _ChatScreenState extends State<ChatScreen> {
                       itemCount: messages.length + (c.isGenerating ? 1 : 0),
                       itemBuilder: (context, idx) {
                         if (idx == messages.length) {
-                          return ValueListenableBuilder<String>(
-                            valueListenable: c.streamingText,
-                            builder: (_, live, _) => Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: GlassCard(
-                                borderColor: LilTorchPalette.indigo
-                                    .withValues(alpha: 0.5),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Row(
-                                      children: [
-                                        Icon(
-                                          Icons.local_fire_department_rounded,
-                                          size: 15,
-                                          color: LilTorchPalette.periwinkle,
-                                        ),
-                                        SizedBox(width: 6),
-                                        Text(
-                                          'LilTorch AI',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 13,
+                          return RepaintBoundary(
+                            child: ValueListenableBuilder<String>(
+                              valueListenable: c.streamingText,
+                              builder: (_, live, _) => Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: GlassCard(
+                                  borderColor: LilTorchPalette.indigo
+                                      .withValues(alpha: 0.5),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(
+                                            Icons.local_fire_department_rounded,
+                                            size: 15,
+                                            color: LilTorchPalette.periwinkle,
                                           ),
-                                        ),
-                                        SizedBox(width: 6),
-                                        StatusPill(
-                                          label: 'Streaming',
-                                          color: LilTorchPalette.indigoSoft,
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    live.isEmpty
-                                        ? TypingDots(
-                                            reducedMotion: reducedMotion,
-                                          )
-                                        : MarkdownMessageView(text: live),
-                                  ],
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'LilTorch AI',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          SizedBox(width: 6),
+                                          StatusPill(
+                                            label: 'Streaming',
+                                            color: LilTorchPalette.indigoSoft,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      live.isEmpty
+                                          ? TypingDots(
+                                              reducedMotion: reducedMotion,
+                                            )
+                                          : MarkdownMessageView(text: live),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -282,11 +291,13 @@ class _ChatScreenState extends State<ChatScreen> {
                             msg.role == MessageRole.assistant &&
                                 idx == messages.length - 1 &&
                                 !c.isGenerating;
-                        return _MessageBubble(
-                          message: msg,
-                          showRegenerate: isLastAssistant,
-                          onEdit: () => _openEditDialog(context, msg),
-                          onRegenerate: c.regenerateLast,
+                        return RepaintBoundary(
+                          child: _MessageBubble(
+                            message: msg,
+                            showRegenerate: isLastAssistant,
+                            onEdit: () => _openEditDialog(context, msg),
+                            onRegenerate: c.regenerateLast,
+                          ),
                         );
                       },
                     ),

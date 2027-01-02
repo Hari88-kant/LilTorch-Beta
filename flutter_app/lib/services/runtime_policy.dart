@@ -31,8 +31,11 @@ class ValidationPrompt {
 }
 
 class RuntimePolicy {
+  static const double warnBatteryTempC = 40.0;
   static const double pauseBatteryTempC = 42.0;
   static const int lowBatteryPercent = 15;
+  static const int lowRamDeviceThresholdBytes = 4608 * 1024 * 1024; // ~4.5 GiB
+  static const int lowFreeRamThresholdBytes = 2200 * 1024 * 1024; // ~2.15 GiB
   static const int minFreeStorageBufferBytes = 512 * 1024 * 1024;
 
   static const List<ValidationPrompt> correctnessPrompts = [
@@ -92,58 +95,84 @@ class RuntimePolicy {
     required Map<String, dynamic> telemetry,
   }) {
     final isIos = capabilities['platform'] == 'ios';
+    final isSimulator = capabilities['isSimulator'] == true;
     final metalOk = capabilities['metalSupported'] == true;
     final thermalCode = (telemetry['thermalCode'] as num?)?.toInt() ?? 0;
     final batteryPct = (telemetry['batteryPercent'] as num?)?.toInt();
+    final batteryTempC = (telemetry['batteryTempC'] as num?)?.toDouble();
+    final isCharging = telemetry['isCharging'] == true;
     final cpuCores = (capabilities['cpuCores'] as num?)?.toInt() ?? 4;
+    final totalRam = (telemetry['totalRamBytes'] as num?)?.toInt() ??
+        (capabilities['totalRamBytes'] as num?)?.toInt() ??
+        0;
+    final availRam = (telemetry['availableRamBytes'] as num?)?.toInt() ??
+        (capabilities['availableRamBytes'] as num?)?.toInt() ??
+        0;
 
-    final thermallyLimited =
-        settings.thermalGuardEnabled && thermalCode >= 2;
+    final isLowRam = (totalRam > 0 && totalRam <= lowRamDeviceThresholdBytes) ||
+        (availRam > 0 && availRam < lowFreeRamThresholdBytes);
+    final thermallyLimited = settings.thermalGuardEnabled &&
+        (thermalCode >= 2 ||
+            (batteryTempC != null && batteryTempC >= warnBatteryTempC));
     final lowBattery = settings.thermalGuardEnabled &&
+        !isCharging &&
         batteryPct != null &&
         batteryPct <= lowBatteryPercent;
 
     if (thermallyLimited || lowBattery) {
       return ExecutionPlan(
         threads: 2,
-        contextLength: settings.contextLength.clamp(512, 1024),
+        contextLength: settings.contextLength.clamp(128, 1024),
         maxTokens: settings.maxTokens.clamp(64, 256),
         requestMetal: false,
         useMmap: settings.useMmap,
         rationale: thermallyLimited
-            ? 'Throttled conservatively due to elevated OS thermal state.'
-            : 'Throttled conservatively due to low battery ($batteryPct%).',
+            ? 'Throttled conservatively due to elevated OS thermal state / temperature.'
+            : 'Throttled conservatively due to low battery ($batteryPct%, discharging).',
       );
     }
+
+    final maxCtxForRam = isLowRam ? 1024 : 4096;
 
     return switch (settings.profile) {
       PerformanceProfile.efficiency => ExecutionPlan(
           threads: 2,
-          contextLength: settings.contextLength.clamp(512, 1024),
+          contextLength: settings.contextLength.clamp(128, 1024),
           maxTokens: settings.maxTokens.clamp(64, 256),
-          requestMetal: isIos && metalOk && settings.requestMetalOnIos,
+          requestMetal:
+              isIos && metalOk && !isSimulator && settings.requestMetalOnIos,
           useMmap: settings.useMmap,
-          rationale:
-              'Efficiency profile: 2 CPU threads and capped context for battery/thermals.',
+          rationale: isLowRam
+              ? 'Efficiency profile (low-RAM adaptive): 2 threads, context <= 1024.'
+              : 'Efficiency profile: 2 CPU threads and capped context for battery/thermals.',
         ),
-      PerformanceProfile.balanced => ExecutionPlan(
-          threads: cpuCores >= 6 ? 4 : 2,
-          contextLength: settings.contextLength.clamp(512, 2048),
-          maxTokens: settings.maxTokens.clamp(64, 512),
-          requestMetal: isIos && metalOk && settings.requestMetalOnIos,
-          useMmap: settings.useMmap,
-          rationale:
-              'Balanced profile: ${cpuCores >= 6 ? 4 : 2} CPU threads with OS thermal guardrails.',
-        ),
-      PerformanceProfile.performance => ExecutionPlan(
-          threads: cpuCores.clamp(2, 6),
-          contextLength: settings.contextLength.clamp(512, 4096),
-          maxTokens: settings.maxTokens.clamp(64, 1024),
-          requestMetal: isIos && metalOk && settings.requestMetalOnIos,
-          useMmap: settings.useMmap,
-          rationale:
-              'Performance profile: ${cpuCores.clamp(2, 6)} CPU threads (no burst/root overrides).',
-        ),
+      PerformanceProfile.balanced => () {
+          final threads = cpuCores <= 4 ? 2 : (cpuCores >= 7 ? 4 : 3);
+          final ctxCap = isLowRam ? 1024 : 2048;
+          return ExecutionPlan(
+            threads: threads,
+            contextLength: settings.contextLength.clamp(128, ctxCap),
+            maxTokens: settings.maxTokens.clamp(64, isLowRam ? 256 : 512),
+            requestMetal: isIos && metalOk && settings.requestMetalOnIos,
+            useMmap: settings.useMmap,
+            rationale:
+                'Balanced profile ($cpuCores cores${isLowRam ? ", low-RAM cap" : ""}): '
+                '$threads threads, ctx <= $ctxCap with OS thermal guardrails.',
+          );
+        }(),
+      PerformanceProfile.performance => () {
+          final threads = cpuCores >= 8 ? 6 : cpuCores.clamp(2, 4);
+          return ExecutionPlan(
+            threads: threads,
+            contextLength: settings.contextLength.clamp(128, maxCtxForRam),
+            maxTokens: settings.maxTokens.clamp(64, isLowRam ? 512 : 1024),
+            requestMetal: isIos && metalOk && settings.requestMetalOnIos,
+            useMmap: settings.useMmap,
+            rationale:
+                'Performance profile ($cpuCores cores${isLowRam ? ", low-RAM cap" : ""}): '
+                '$threads threads (no burst/root overrides; OS thermal limits preserved).',
+          );
+        }(),
     };
   }
 

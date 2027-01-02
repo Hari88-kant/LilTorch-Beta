@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -171,6 +172,8 @@ class DocumentIntelligence {
   static const int maxEntries = 256;
   static const int maxEntryBytes = 4 * 1024 * 1024;
   static const int maxTotalUncompressedBytes = 16 * 1024 * 1024;
+  static const int maxInputFileBytes = 24 * 1024 * 1024;
+  static const int maxTotalChunks = 500;
   static const int maxChunkChars = 700;
 
   static const Set<String> textExtensions = {
@@ -178,6 +181,235 @@ class DocumentIntelligence {
     'py', 'dart', 'kt', 'java', 'swift', 'm', 'mm', 'c', 'cpp', 'h', 'hpp',
     'js', 'ts', 'sql', 'sh', 'rs', 'go', 'log',
   };
+
+  /// Streams a text/Markdown/code file line-by-line without holding the entire file in RAM.
+  static Future<IndexedDocument> indexPlainTextFileStream({
+    required String id,
+    required String name,
+    required String format,
+    required String path,
+    int maxFileBytes = maxInputFileBytes,
+    bool isOcrBased = false,
+    String? warning,
+  }) async {
+    final file = File(path);
+    final sizeBytes = await file.length();
+    if (sizeBytes > maxFileBytes) {
+      throw FormatException(
+        'File exceeds bounded parsing limit (${maxFileBytes ~/ (1024 * 1024)} MiB).',
+      );
+    }
+    final chunks = <DocumentChunk>[];
+    final buf = StringBuffer();
+    var lineNum = 0;
+    var startLine = 1;
+    var section = '';
+    var truncated = false;
+
+    void flush(int endLine) {
+      if (chunks.length >= maxTotalChunks) {
+        truncated = true;
+        buf.clear();
+        return;
+      }
+      final text = buf.toString().trim();
+      if (text.isEmpty) return;
+      final ref = section.isNotEmpty
+          ? '$section (lines $startLine-$endLine)'
+          : 'Lines $startLine-$endLine';
+      chunks.add(
+        DocumentChunk(
+          docId: id,
+          docName: name,
+          reference: ref,
+          text: text,
+          isOcrBased: isOcrBased,
+        ),
+      );
+      buf.clear();
+    }
+
+    final lines = file
+        .openRead()
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter());
+    await for (final line in lines) {
+      lineNum++;
+      final trimmed = line.trim();
+      if (trimmed.startsWith('#')) {
+        if (buf.isNotEmpty) flush(lineNum - 1);
+        if (chunks.length >= maxTotalChunks) {
+          truncated = true;
+          break;
+        }
+        section = trimmed.replaceAll(RegExp(r'^#+'), '').trim();
+        startLine = lineNum;
+      }
+      if (buf.length + line.length + 1 > maxChunkChars && buf.isNotEmpty) {
+        flush(lineNum - 1);
+        if (chunks.length >= maxTotalChunks) {
+          truncated = true;
+          break;
+        }
+        startLine = lineNum;
+      }
+      buf.writeln(line);
+    }
+    if (!truncated && buf.isNotEmpty) flush(lineNum);
+
+    final finalWarning = truncated
+        ? '${warning != null ? "$warning " : ""}Indexed first $maxTotalChunks chunks to stay within memory budget.'
+        : warning;
+    return IndexedDocument(
+      id: id,
+      name: name,
+      format: format,
+      sizeBytes: sizeBytes,
+      chunks: chunks,
+      isOcrBased: isOcrBased,
+      warning: finalWarning,
+    );
+  }
+
+  /// Streams a CSV/TSV file with O(1) running numeric accumulators (no per-column value list).
+  static Future<IndexedDocument> indexDelimitedFileStream({
+    required String id,
+    required String name,
+    required String path,
+    required String delimiter,
+    String format = 'CSV',
+    int maxFileBytes = maxInputFileBytes,
+  }) async {
+    final file = File(path);
+    final sizeBytes = await file.length();
+    if (sizeBytes > maxFileBytes) {
+      throw FormatException(
+        'Spreadsheet exceeds bounded parsing limit (${maxFileBytes ~/ (1024 * 1024)} MiB).',
+      );
+    }
+
+    final headers = <String>[];
+    final accumulators = <String, _RunningStats>{};
+    final chunks = <DocumentChunk>[];
+    final buf = StringBuffer();
+    var dataRowCount = 0;
+    var chunkStartRow = 2;
+    var truncatedChunks = false;
+
+    final pendingLine = StringBuffer();
+    var quoteCount = 0;
+
+    void processRow(List<String> row) {
+      if (row.every((v) => v.trim().isEmpty)) return;
+      if (headers.isEmpty) {
+        headers.addAll(row);
+        return;
+      }
+      dataRowCount++;
+      final rowNum = dataRowCount + 1;
+      final pairs = <String>[];
+      for (var c = 0; c < row.length; c++) {
+        final col = c < headers.length && headers[c].trim().isNotEmpty
+            ? headers[c].trim()
+            : 'Col${c + 1}';
+        final val = row[c].trim();
+        if (chunks.length < maxTotalChunks) {
+          pairs.add('$col=$val');
+        }
+        final parsed = double.tryParse(val.replaceAll(',', ''));
+        if (parsed != null && parsed.isFinite) {
+          accumulators.putIfAbsent(col, _RunningStats.new).add(parsed);
+        }
+      }
+      if (chunks.length < maxTotalChunks) {
+        final line = 'Row $rowNum: ${pairs.join(', ')}';
+        if (buf.length + line.length + 1 > maxChunkChars && buf.isNotEmpty) {
+          chunks.add(
+            DocumentChunk(
+              docId: id,
+              docName: name,
+              reference: 'Rows $chunkStartRow-${rowNum - 1}',
+              text: buf.toString().trim(),
+            ),
+          );
+          buf.clear();
+          chunkStartRow = rowNum;
+        }
+        if (chunks.length < maxTotalChunks) {
+          buf.writeln(line);
+        } else {
+          truncatedChunks = true;
+        }
+      } else {
+        truncatedChunks = true;
+      }
+    }
+
+    final lines = file
+        .openRead()
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter());
+    await for (final rawLine in lines) {
+      if (pendingLine.isNotEmpty) pendingLine.write('\n');
+      pendingLine.write(rawLine);
+      for (var i = 0; i < rawLine.length; i++) {
+        if (rawLine.codeUnitAt(i) == 34) quoteCount++;
+      }
+      if (quoteCount.isEven) {
+        final parsedRows = parseDelimitedRows(pendingLine.toString(), delimiter);
+        for (final r in parsedRows) {
+          processRow(r);
+        }
+        pendingLine.clear();
+        quoteCount = 0;
+      }
+    }
+    if (pendingLine.isNotEmpty) {
+      final parsedRows = parseDelimitedRows(pendingLine.toString(), delimiter);
+      for (final r in parsedRows) {
+        processRow(r);
+      }
+    }
+    if (buf.isNotEmpty && chunks.length < maxTotalChunks) {
+      chunks.add(
+        DocumentChunk(
+          docId: id,
+          docName: name,
+          reference: 'Rows $chunkStartRow-${dataRowCount + 1}',
+          text: buf.toString().trim(),
+        ),
+      );
+    }
+
+    if (headers.isEmpty) {
+      return IndexedDocument(
+        id: id,
+        name: name,
+        format: format,
+        sizeBytes: sizeBytes,
+        chunks: const [],
+        warning: 'Empty spreadsheet file.',
+      );
+    }
+    final colStats = accumulators.map((col, acc) => MapEntry(col, acc.build()));
+    return IndexedDocument(
+      id: id,
+      name: name,
+      format: format,
+      sizeBytes: sizeBytes,
+      chunks: chunks,
+      summaries: [
+        SpreadsheetSummary(
+          sheetName: name,
+          rowCount: dataRowCount,
+          columnSummaries: colStats,
+        ),
+      ],
+      warning: truncatedChunks
+          ? 'Exact stats computed over all $dataRowCount rows; search chunks capped at $maxTotalChunks.'
+          : null,
+    );
+  }
 
   static IndexedDocument indexPlainText({
     required String id,
@@ -195,6 +427,10 @@ class DocumentIntelligence {
     var section = '';
 
     void flush(int endLine) {
+      if (chunks.length >= maxTotalChunks) {
+        buf.clear();
+        return;
+      }
       final text = buf.toString().trim();
       if (text.isEmpty) return;
       final ref = section.isNotEmpty
@@ -260,7 +496,7 @@ class DocumentIntelligence {
     }
     final headers = rows.first;
     final dataRows = rows.skip(1).toList();
-    final numericBuckets = <String, List<double>>{};
+    final accumulators = <String, _RunningStats>{};
     final chunks = <DocumentChunk>[];
     final buf = StringBuffer();
     var chunkStartRow = 2;
@@ -277,25 +513,27 @@ class DocumentIntelligence {
         pairs.add('$col=$val');
         final parsed = double.tryParse(val.replaceAll(',', ''));
         if (parsed != null && parsed.isFinite) {
-          numericBuckets.putIfAbsent(col, () => []).add(parsed);
+          accumulators.putIfAbsent(col, _RunningStats.new).add(parsed);
         }
       }
       final line = 'Row $rowNum: ${pairs.join(', ')}';
       if (buf.length + line.length + 1 > maxChunkChars && buf.isNotEmpty) {
-        chunks.add(
-          DocumentChunk(
-            docId: id,
-            docName: name,
-            reference: 'Rows $chunkStartRow-${rowNum - 1}',
-            text: buf.toString().trim(),
-          ),
-        );
+        if (chunks.length < maxTotalChunks) {
+          chunks.add(
+            DocumentChunk(
+              docId: id,
+              docName: name,
+              reference: 'Rows $chunkStartRow-${rowNum - 1}',
+              text: buf.toString().trim(),
+            ),
+          );
+        }
         buf.clear();
         chunkStartRow = rowNum;
       }
-      buf.writeln(line);
+      if (chunks.length < maxTotalChunks) buf.writeln(line);
     }
-    if (buf.isNotEmpty) {
+    if (buf.isNotEmpty && chunks.length < maxTotalChunks) {
       chunks.add(
         DocumentChunk(
           docId: id,
@@ -306,20 +544,7 @@ class DocumentIntelligence {
       );
     }
 
-    final colStats = <String, NumericStats>{};
-    numericBuckets.forEach((col, vals) {
-      if (vals.isEmpty) return;
-      final sum = vals.reduce((a, b) => a + b);
-      final minV = vals.reduce(math.min);
-      final maxV = vals.reduce(math.max);
-      colStats[col] = NumericStats(
-        count: vals.length,
-        sum: sum,
-        avg: sum / vals.length,
-        min: minV,
-        max: maxV,
-      );
-    });
+    final colStats = accumulators.map((col, acc) => MapEntry(col, acc.build()));
 
     return IndexedDocument(
       id: id,
@@ -397,6 +622,7 @@ class DocumentIntelligence {
       }
       final method = bd.getUint16(offset + 8, Endian.little);
       final compSize = bd.getUint32(offset + 18, Endian.little);
+      final headerUncompSize = bd.getUint32(offset + 22, Endian.little);
       final nameLen = bd.getUint16(offset + 26, Endian.little);
       final extraLen = bd.getUint16(offset + 28, Endian.little);
       final nameStart = offset + 30;
@@ -416,6 +642,9 @@ class DocumentIntelligence {
       offset = dataStart + compSize;
 
       if (isMacro || !wantEntry(entryName)) continue;
+      if (headerUncompSize > maxEntryBytes) {
+        throw const FormatException('Archive entry declares unsafe uncompressed size.');
+      }
 
       List<int> raw;
       if (method == 0) {
@@ -696,4 +925,101 @@ class DocumentIntelligence {
         .trim();
     return stripped;
   }
+
+  /// Parses and indexes a local document off the UI isolate with bounded memory and streaming IO.
+  static Future<IndexedDocument> parseFileOffUiThread({
+    required String id,
+    required String name,
+    required String extension,
+    required String path,
+    int maxFileBytes = maxInputFileBytes,
+  }) =>
+      Isolate.run(() async {
+        final ext = extension.toLowerCase();
+        final file = File(path);
+        final sizeBytes = await file.length();
+        if (sizeBytes > maxFileBytes) {
+          throw FormatException(
+            'File exceeds bounded parsing limit (${maxFileBytes ~/ (1024 * 1024)} MiB).',
+          );
+        }
+        if (ext == 'docx') {
+          final bytes = await file.readAsBytes();
+          return indexDocxBytes(id: id, name: name, bytes: bytes);
+        }
+        if (ext == 'xlsx') {
+          final bytes = await file.readAsBytes();
+          return indexXlsxBytes(id: id, name: name, bytes: bytes);
+        }
+        if (ext == 'csv' || ext == 'tsv') {
+          return indexDelimitedFileStream(
+            id: id,
+            name: name,
+            path: path,
+            delimiter: ext == 'tsv' ? '\t' : ',',
+            format: ext.toUpperCase(),
+            maxFileBytes: maxFileBytes,
+          );
+        }
+        if (textExtensions.contains(ext)) {
+          return indexPlainTextFileStream(
+            id: id,
+            name: name,
+            format: ext.toUpperCase(),
+            path: path,
+            maxFileBytes: maxFileBytes,
+          );
+        }
+        throw FormatException('Unsupported file extension: .$ext');
+      });
+
+  /// Runs BM25 retrieval off the UI isolate when the document index is large.
+  static Future<RetrievalResult> retrieveOffUiThread({
+    required String query,
+    required List<IndexedDocument> documents,
+    int maxChunks = 4,
+    int maxChars = 1800,
+  }) {
+    final totalChunks = documents.fold<int>(0, (s, d) => s + d.chunks.length);
+    if (totalChunks < 40) {
+      return Future.value(
+        retrieve(
+          query: query,
+          documents: documents,
+          maxChunks: maxChunks,
+          maxChars: maxChars,
+        ),
+      );
+    }
+    return Isolate.run(
+      () => retrieve(
+        query: query,
+        documents: documents,
+        maxChunks: maxChunks,
+        maxChars: maxChars,
+      ),
+    );
+  }
+}
+
+class _RunningStats {
+  int _count = 0;
+  double _sum = 0.0;
+  double _min = double.infinity;
+  double _max = double.negativeInfinity;
+
+  void add(double value) {
+    _count++;
+    _sum += value;
+    if (value < _min) _min = value;
+    if (value > _max) _max = value;
+  }
+
+  NumericStats build() => NumericStats(
+        count: _count,
+        sum: _sum,
+        avg: _count > 0 ? _sum / _count : 0.0,
+        min: _count > 0 ? _min : 0.0,
+        max: _count > 0 ? _max : 0.0,
+      );
 }

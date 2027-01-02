@@ -14,187 +14,205 @@ class MetricsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final cap = c.capabilities;
-    final tel = c.telemetry;
     final stats = c.lastStats;
-    final availRam = (tel['availableRamBytes'] as num?)?.toInt() ?? 0;
-    final totalRam = (tel['totalRamBytes'] as num?)?.toInt() ?? 1;
-    final usedRamFrac =
-        ((totalRam - availRam) / totalRam).clamp(0.0, 1.0);
     final ctxFrac =
         (stats.contextUsed / (stats.contextLimit > 0 ? stats.contextLimit : 1))
             .clamp(0.0, 1.0);
-    final batteryTempAvail = tel['batteryTempAvailable'] == true;
-    final batteryTemp = (tel['batteryTempC'] as num?)?.toDouble();
-    final batteryPct = (tel['batteryPercent'] as num?)?.toInt();
-    final thermalLabel = tel['thermalLabel'] as String? ?? 'Unavailable';
-    final thermalCode = (tel['thermalCode'] as num?)?.toInt() ?? 0;
 
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: c.telemetryNotifier,
+        builder: (context, tel, _) {
+          final availRam = (tel['availableRamBytes'] as num?)?.toInt() ?? 0;
+          final totalRam = (tel['totalRamBytes'] as num?)?.toInt() ?? 1;
+          final usedRamFrac =
+              ((totalRam - availRam) / totalRam).clamp(0.0, 1.0);
+          final batteryTempAvail = tel['batteryTempAvailable'] == true;
+          final batteryTemp = (tel['batteryTempC'] as num?)?.toDouble();
+          final batteryPct = (tel['batteryPercent'] as num?)?.toInt();
+          final thermalLabel = tel['thermalLabel'] as String? ?? 'Unavailable';
+          final thermalCode = (tel['thermalCode'] as num?)?.toInt() ?? 0;
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              Expanded(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Hardware & Metrics',
+                          style:
+                              Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                        Text(
+                          'Real OS sensors only • No fabricated readings',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  CircleIconBtn(
+                    icon: Icons.refresh_rounded,
+                    tooltip: 'Refresh telemetry',
+                    onPressed: c.refreshHardware,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Decode',
+                      value: stats.decodeTokPerSec > 0
+                          ? stats.decodeTokPerSec.toStringAsFixed(1)
+                          : '—',
+                      detail: 'tok/s',
+                      accent: LilTorchPalette.emerald,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Prefill',
+                      value: stats.prefillTokPerSec > 0
+                          ? stats.prefillTokPerSec.toStringAsFixed(1)
+                          : '—',
+                      detail: 'tok/s',
+                      accent: LilTorchPalette.sky,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Load',
+                      value: stats.loadMs > 0 ? '${stats.loadMs}' : '—',
+                      detail: 'ms',
+                      accent: LilTorchPalette.periwinkle,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Battery Temp',
+                      value: batteryTempAvail && batteryTemp != null
+                          ? '${batteryTemp.toStringAsFixed(1)}°C'
+                          : 'N/A',
+                      detail: batteryTempAvail
+                          ? 'Battery only'
+                          : 'Unavailable on OS',
+                      accent: (batteryTemp ?? 0) >= 40
+                          ? LilTorchPalette.amber
+                          : LilTorchPalette.periwinkle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Battery',
+                      value: batteryPct != null ? '$batteryPct%' : 'N/A',
+                      detail: tel['isCharging'] == true ? 'Charging' : 'Battery',
+                      accent: (batteryPct ?? 100) <= 15
+                          ? LilTorchPalette.rose
+                          : LilTorchPalette.emerald,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Thermal',
+                      value: thermalLabel,
+                      detail: 'OS API',
+                      accent: thermalCode >= 2
+                          ? LilTorchPalette.amber
+                          : LilTorchPalette.emerald,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              GlassCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Hardware & Metrics',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                    const Text(
+                      'Memory & Context Window',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('RAM used'),
+                        Text(
+                          '${formatBytes(totalRam - availRam)} / ${formatBytes(totalRam)}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: usedRamFrac,
+                        minHeight: 7,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Context budget'),
+                        Text(
+                          '${stats.contextUsed} / ${stats.contextLimit} tok',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: ctxFrac,
+                        minHeight: 7,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          LilTorchPalette.violet,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Text(
-                      'Real OS sensors only • No fabricated readings',
+                      'KV reused: ${stats.kvReusedTokens} tok • Context reused: ${stats.ctxReused ? "Yes" : "No"}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Scheduler: ${c.lastRationale}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
-              CircleIconBtn(
-                icon: Icons.refresh_rounded,
-                tooltip: 'Refresh telemetry',
-                onPressed: c.refreshHardware,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          Row(
-            children: [
-              Expanded(
-                child: MetricTile(
-                  label: 'Decode',
-                  value: stats.decodeTokPerSec > 0
-                      ? stats.decodeTokPerSec.toStringAsFixed(1)
-                      : '—',
-                  detail: 'tok/s',
-                  accent: LilTorchPalette.emerald,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: MetricTile(
-                  label: 'Prefill',
-                  value: stats.prefillTokPerSec > 0
-                      ? stats.prefillTokPerSec.toStringAsFixed(1)
-                      : '—',
-                  detail: 'tok/s',
-                  accent: LilTorchPalette.sky,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: MetricTile(
-                  label: 'Load',
-                  value: stats.loadMs > 0 ? '${stats.loadMs}' : '—',
-                  detail: 'ms',
-                  accent: LilTorchPalette.periwinkle,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          Row(
-            children: [
-              Expanded(
-                child: MetricTile(
-                  label: 'Battery Temp',
-                  value: batteryTempAvail && batteryTemp != null
-                      ? '${batteryTemp.toStringAsFixed(1)}°C'
-                      : 'N/A',
-                  detail: batteryTempAvail
-                      ? 'Battery only'
-                      : 'Unavailable on OS',
-                  accent: (batteryTemp ?? 0) >= 40
-                      ? LilTorchPalette.amber
-                      : LilTorchPalette.periwinkle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: MetricTile(
-                  label: 'Battery',
-                  value: batteryPct != null ? '$batteryPct%' : 'N/A',
-                  detail: tel['isCharging'] == true ? 'Charging' : 'Battery',
-                  accent: (batteryPct ?? 100) <= 15
-                      ? LilTorchPalette.rose
-                      : LilTorchPalette.emerald,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: MetricTile(
-                  label: 'Thermal',
-                  value: thermalLabel,
-                  detail: 'OS API',
-                  accent: thermalCode >= 2
-                      ? LilTorchPalette.amber
-                      : LilTorchPalette.emerald,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Memory & Context Window',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('RAM used'),
-                    Text(
-                      '${formatBytes(totalRam - availRam)} / ${formatBytes(totalRam)}',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(value: usedRamFrac, minHeight: 7),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Context budget'),
-                    Text(
-                      '${stats.contextUsed} / ${stats.contextLimit} tok',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: ctxFrac,
-                    minHeight: 7,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      LilTorchPalette.violet,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Scheduler: ${c.lastRationale}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 12),
 
           GlassCard(
@@ -243,7 +261,9 @@ class MetricsScreen extends StatelessWidget {
               ],
             ),
           ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

@@ -230,6 +230,10 @@ class BenchmarkReport {
     required this.environment,
     required this.loadMs,
     required this.cancelLatencyMs,
+    this.kvColdPrefillMs,
+    this.kvWarmPrefillMs,
+    this.kvWarmReusedTokens,
+    this.ctxReusedOnWarm,
     required this.samples,
     required this.summaries,
     required this.notes,
@@ -242,6 +246,10 @@ class BenchmarkReport {
   final Map<String, dynamic> environment;
   final int loadMs;
   final int? cancelLatencyMs;
+  final int? kvColdPrefillMs;
+  final int? kvWarmPrefillMs;
+  final int? kvWarmReusedTokens;
+  final bool? ctxReusedOnWarm;
   final List<BenchmarkSample> samples;
   final List<BenchmarkGroupSummary> summaries;
   final List<String> notes;
@@ -254,6 +262,12 @@ class BenchmarkReport {
         'environment': environment,
         'loadMs': loadMs,
         'cancelLatencyMs': cancelLatencyMs,
+        'kvReuseProbe': {
+          'coldPrefillMs': kvColdPrefillMs,
+          'warmPrefillMs': kvWarmPrefillMs,
+          'warmReusedTokens': kvWarmReusedTokens,
+          'ctxReusedOnWarm': ctxReusedOnWarm,
+        },
         'notes': notes,
         'summaries': summaries.map((s) => s.toJson()).toList(),
         'samples': samples.map((s) => s.toJson()).toList(),
@@ -278,6 +292,10 @@ class BenchmarkReport {
       ..writeln(
         '- **Cancellation Latency:** '
         '${cancelLatencyMs != null ? "`$cancelLatencyMs ms`" : "Not measured"}',
+      )
+      ..writeln(
+        '- **KV-Cache Reuse Probe (cold → warm):** '
+        '${kvColdPrefillMs != null && kvWarmPrefillMs != null ? "`${kvColdPrefillMs} ms → ${kvWarmPrefillMs} ms` (`${kvWarmReusedTokens ?? 0}` tokens reused, ctxReused=`${ctxReusedOnWarm ?? false}`)" : "Not measured"}',
       )
       ..writeln('- **Platform:** `${environment['platform'] ?? "unknown"}`')
       ..writeln('- **OS:** `${environment['osVersion'] ?? "unknown"}`')
@@ -437,6 +455,43 @@ class BenchmarkRunner {
       }
       await runtime.reset();
 
+      // Measure real cold-vs-warm multi-turn KV-cache prefix reuse.
+      int? kvColdPrefillMs;
+      int? kvWarmPrefillMs;
+      int? kvWarmReusedTokens;
+      bool? ctxReusedOnWarm;
+      await runtime.reset();
+      final sharedSystem =
+          '${config.systemPrompt} Reference context: ${List.filled(18, 'offline privacy on device').join(' ')}.';
+      await runtime.begin([
+        {'role': 'system', 'content': sharedSystem},
+        {'role': 'user', 'content': 'Summarize this in one short sentence.'},
+      ], 16);
+      final coldBytes = <int>[];
+      while (true) {
+        final chunk = await runtime.next();
+        if (chunk == null) break;
+        coldBytes.addAll(chunk);
+      }
+      final coldStats = await runtime.getStats();
+      kvColdPrefillMs = coldStats.prefillMs;
+
+      await runtime.begin([
+        {'role': 'system', 'content': sharedSystem},
+        {'role': 'user', 'content': 'Summarize this in one short sentence.'},
+        {
+          'role': 'assistant',
+          'content': utf8.decode(coldBytes, allowMalformed: true).trim(),
+        },
+        {'role': 'user', 'content': 'Repeat your answer in five words.'},
+      ], 16);
+      while (await runtime.next() != null) {}
+      final warmStats = await runtime.getStats();
+      kvWarmPrefillMs = warmStats.prefillMs;
+      kvWarmReusedTokens = warmStats.kvReusedTokens;
+      ctxReusedOnWarm = warmStats.ctxReused;
+      await runtime.reset();
+
       return BenchmarkReport(
         recordedAtIso: DateTime.now().toUtc().toIso8601String(),
         modelPath: modelPath,
@@ -445,6 +500,10 @@ class BenchmarkRunner {
         environment: caps,
         loadMs: loadStats.loadMs,
         cancelLatencyMs: cancelLatencyMs,
+        kvColdPrefillMs: kvColdPrefillMs,
+        kvWarmPrefillMs: kvWarmPrefillMs,
+        kvWarmReusedTokens: kvWarmReusedTokens,
+        ctxReusedOnWarm: ctxReusedOnWarm,
         samples: samples,
         summaries: summaries,
         notes: notes,

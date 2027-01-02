@@ -76,6 +76,7 @@ class LilTorchNativePlugin :
     private external fun errorNative(): String
     private external fun cancelNative()
     private external fun resetNative()
+    private external fun trimMemoryNative()
     private external fun unloadNative()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -114,12 +115,14 @@ class LilTorchNativePlugin :
         pendingPickResult = null
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
-        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         ) {
             cancelNative()
-            worker.execute { resetNative() }
+            worker.execute { trimMemoryNative() }
         }
     }
 
@@ -127,7 +130,7 @@ class LilTorchNativePlugin :
 
     override fun onLowMemory() {
         cancelNative()
-        worker.execute { resetNative() }
+        worker.execute { trimMemoryNative() }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -203,6 +206,10 @@ class LilTorchNativePlugin :
                     }
                     "reset" -> {
                         resetNative()
+                        null
+                    }
+                    "trimMemory" -> {
+                        trimMemoryNative()
                         null
                     }
                     "unload" -> {
@@ -359,7 +366,9 @@ class LilTorchNativePlugin :
         "modelLayers" to s[7],
         "modelSizeBytes" to s[8],
         "gpuLayersRequested" to s[9],
-        "gpuOffloadSupported" to (s[10] != 0L)
+        "gpuOffloadSupported" to (s[10] != 0L),
+        "kvReusedTokens" to (if (s.size > 11) s[11] else 0L),
+        "ctxReused" to (s.size > 12 && s[12] != 0L)
     )
 
     private fun probeCapabilities(): Map<String, Any> {

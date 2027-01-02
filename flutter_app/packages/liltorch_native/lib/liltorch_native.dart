@@ -34,6 +34,8 @@ class NativeRuntimeStats {
     this.modelSizeBytes = 0,
     this.gpuLayersRequested = 0,
     this.gpuOffloadSupported = false,
+    this.kvReusedTokens = 0,
+    this.ctxReused = false,
   });
 
   final int loadMs;
@@ -47,6 +49,8 @@ class NativeRuntimeStats {
   final int modelSizeBytes;
   final int gpuLayersRequested;
   final bool gpuOffloadSupported;
+  final int kvReusedTokens;
+  final bool ctxReused;
 
   double get prefillTokPerSec =>
       prefillMs > 0 ? promptTokens / (prefillMs / 1000.0) : 0.0;
@@ -67,6 +71,8 @@ class NativeRuntimeStats {
         modelSizeBytes: (m['modelSizeBytes'] as num?)?.toInt() ?? 0,
         gpuLayersRequested: (m['gpuLayersRequested'] as num?)?.toInt() ?? 0,
         gpuOffloadSupported: m['gpuOffloadSupported'] as bool? ?? false,
+        kvReusedTokens: (m['kvReusedTokens'] as num?)?.toInt() ?? 0,
+        ctxReused: m['ctxReused'] as bool? ?? false,
       );
 }
 
@@ -127,6 +133,7 @@ abstract interface class LocalRuntime {
   Future<void> cancel();
   Future<NativeRuntimeStats> getStats();
   Future<void> reset();
+  Future<void> trimMemory();
   Future<void> unload();
   Future<Map<String, dynamic>> getCapabilities();
   Future<Map<String, dynamic>> getTelemetry();
@@ -196,6 +203,9 @@ class NativeRuntime implements LocalRuntime {
 
   @override
   Future<void> reset() => _channel.invokeMethod<void>('reset');
+
+  @override
+  Future<void> trimMemory() => _channel.invokeMethod<void>('trimMemory');
 
   @override
   Future<void> unload() => _channel.invokeMethod<void>('unload');

@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import '../models/app_models.dart';
 import 'document_intelligence.dart';
 
 class PersistenceStore {
   PersistenceStore(this.baseDir);
   final Directory baseDir;
+
+  static const int _isolateThresholdBytes = 64 * 1024;
 
   File get _settingsFile => File('${baseDir.path}/liltorch_settings.json');
   File get _conversationsFile =>
@@ -21,10 +24,26 @@ class PersistenceStore {
     await tmp.rename(file.path);
   }
 
+  Future<void> _atomicWriteJson(File file, Object payload) async {
+    final encoded = payload is List && payload.length > 4
+        ? await Isolate.run(() => jsonEncode(payload))
+        : jsonEncode(payload);
+    await _atomicWrite(file, encoded);
+  }
+
+  Future<Object?> _readJson(File file) async {
+    if (!await file.exists()) return null;
+    final len = await file.length();
+    final raw = await file.readAsString();
+    if (len > _isolateThresholdBytes) {
+      return Isolate.run(() => jsonDecode(raw));
+    }
+    return jsonDecode(raw);
+  }
+
   Future<AppSettings> loadSettings() async {
     try {
-      if (!await _settingsFile.exists()) return const AppSettings();
-      final map = jsonDecode(await _settingsFile.readAsString());
+      final map = await _readJson(_settingsFile);
       if (map is Map<String, dynamic>) return AppSettings.fromJson(map);
     } catch (_) {}
     return const AppSettings();
@@ -35,8 +54,7 @@ class PersistenceStore {
 
   Future<List<ConversationRecord>> loadConversations() async {
     try {
-      if (!await _conversationsFile.exists()) return [];
-      final raw = jsonDecode(await _conversationsFile.readAsString());
+      final raw = await _readJson(_conversationsFile);
       if (raw is List) {
         return raw
             .whereType<Map<String, dynamic>>()
@@ -48,15 +66,14 @@ class PersistenceStore {
   }
 
   Future<void> saveConversations(List<ConversationRecord> list) =>
-      _atomicWrite(
+      _atomicWriteJson(
         _conversationsFile,
-        jsonEncode(list.map((c) => c.toJson()).toList()),
+        list.map((c) => c.toJson()).toList(),
       );
 
   Future<List<ModelRecord>> loadModels() async {
     try {
-      if (!await _modelsFile.exists()) return [];
-      final raw = jsonDecode(await _modelsFile.readAsString());
+      final raw = await _readJson(_modelsFile);
       if (raw is List) {
         return raw
             .whereType<Map<String, dynamic>>()
@@ -67,15 +84,14 @@ class PersistenceStore {
     return [];
   }
 
-  Future<void> saveModels(List<ModelRecord> list) => _atomicWrite(
+  Future<void> saveModels(List<ModelRecord> list) => _atomicWriteJson(
         _modelsFile,
-        jsonEncode(list.map((m) => m.toJson()).toList()),
+        list.map((m) => m.toJson()).toList(),
       );
 
   Future<List<IndexedDocument>> loadDocuments() async {
     try {
-      if (!await _docsFile.exists()) return [];
-      final raw = jsonDecode(await _docsFile.readAsString());
+      final raw = await _readJson(_docsFile);
       if (raw is List) {
         return raw
             .whereType<Map<String, dynamic>>()
@@ -86,15 +102,14 @@ class PersistenceStore {
     return [];
   }
 
-  Future<void> saveDocuments(List<IndexedDocument> list) => _atomicWrite(
+  Future<void> saveDocuments(List<IndexedDocument> list) => _atomicWriteJson(
         _docsFile,
-        jsonEncode(list.map((d) => d.toJson()).toList()),
+        list.map((d) => d.toJson()).toList(),
       );
 
   Future<List<BenchmarkEntry>> loadBenchmarks() async {
     try {
-      if (!await _benchmarksFile.exists()) return [];
-      final raw = jsonDecode(await _benchmarksFile.readAsString());
+      final raw = await _readJson(_benchmarksFile);
       if (raw is List) {
         return raw
             .whereType<Map<String, dynamic>>()
@@ -105,9 +120,9 @@ class PersistenceStore {
     return [];
   }
 
-  Future<void> saveBenchmarks(List<BenchmarkEntry> list) => _atomicWrite(
+  Future<void> saveBenchmarks(List<BenchmarkEntry> list) => _atomicWriteJson(
         _benchmarksFile,
-        jsonEncode(list.map((b) => b.toJson()).toList()),
+        list.map((b) => b.toJson()).toList(),
       );
 
   Future<void> clearChatsAndDocs() async {
