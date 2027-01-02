@@ -85,7 +85,11 @@ def check_kotlin_files() -> None:
             errors.append(f"Missing package declaration in {rel}")
         else:
             pkg = m.group(1)
-            if not pkg.startswith("dev.liltorch.mobile"):
+            rel_posix = rel.as_posix()
+            if rel_posix.startswith("flutter_app/packages/liltorch_native/"):
+                if not pkg.startswith("dev.liltorch.nativebridge"):
+                    errors.append(f"Unexpected package '{pkg}' in {rel}")
+            elif not pkg.startswith("dev.liltorch.mobile"):
                 errors.append(f"Unexpected package '{pkg}' in {rel}")
 
         # Ensure no accidental external endpoints in app source
