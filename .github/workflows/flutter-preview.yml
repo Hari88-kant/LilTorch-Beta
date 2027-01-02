@@ -169,14 +169,30 @@ jobs:
             for slice in packages/liltorch_native/ios/Frameworks/llama.xcframework/*/llama.framework/llama; do
               [ -f "$slice" ] || continue
               info="$(lipo -info "$slice" 2>&1)"
-              syms="$(nm -gU "$slice" 2>/dev/null | grep -E '_llama_sampler_init_(temp|greedy|dist)$' | tr '\n' ' ')"
+              nm_out="$(nm -gU "$slice" 2>/dev/null || true)"
+              matched="$(printf '%s\n' "$nm_out" | awk '/ _llama_sampler_init_(temp|greedy|dist)$/ { printf "%s ", $0 }')"
               missing=""
               for req in _llama_sampler_init_temp _llama_sampler_init_greedy _llama_sampler_init_dist; do
-                if ! nm -gU "$slice" 2>/dev/null | grep -q "${req}$"; then
-                  missing="${missing} ${req}"
-                fi
+                case "$nm_out"$'\n' in
+                  *" ${req}"$'\n'*) ;;
+                  *) missing="${missing} ${req}" ;;
+                esac
               done
-              echo "::notice title=xcframework::$slice | $info | matched=[$syms]"
+              # Explicitly check both simulator architectures if fat binary.
+              case "$info" in
+                *"x86_64 arm64"*|*"arm64 x86_64"*)
+                  for arch in arm64 x86_64; do
+                    arch_nm="$(nm -arch "$arch" -gU "$slice" 2>/dev/null || true)"
+                    for req in _llama_sampler_init_temp _llama_sampler_init_greedy _llama_sampler_init_dist; do
+                      case "$arch_nm"$'\n' in
+                        *" ${req}"$'\n'*) ;;
+                        *) missing="${missing} ${arch}:${req}" ;;
+                      esac
+                    done
+                  done
+                  ;;
+              esac
+              echo "::notice title=xcframework::$slice | $info | matched=[$matched]"
               if [ -n "$missing" ]; then
                 echo "::error title=missing-llama-syms::$slice missing:$missing"
                 rc=1
