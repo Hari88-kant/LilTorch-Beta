@@ -45,9 +45,8 @@ jobs:
           flutter analyze --no-pub 2>&1 | tee /tmp/analyze.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E 'error|warning|info' /tmp/analyze.log | head -n 30 | while IFS= read -r line; do
-              echo "::error title=flutter analyze::$line"
-            done
+            summary="$(grep -E 'error|warning|info' /tmp/analyze.log | head -n 25 | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=flutter analyze::${summary:-analyze failed}"
           fi
           exit "$rc"
       - name: Unit and widget tests
@@ -57,9 +56,8 @@ jobs:
           flutter test --no-pub --reporter expanded 2>&1 | tee /tmp/test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/test.log | while IFS= read -r line; do
-              echo "::error title=flutter test::$line"
-            done
+            summary="$(tail -n 30 /tmp/test.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=flutter test::${summary:-tests failed}"
           fi
           exit "$rc"
 
@@ -98,7 +96,8 @@ jobs:
           bash tool/bootstrap.sh android 2>&1 | tee /tmp/android_boot.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 25 /tmp/android_boot.log | while IFS= read -r l; do echo "::error title=android-bootstrap::$l"; done
+            summary="$(tail -n 25 /tmp/android_boot.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=android-bootstrap::${summary:-android bootstrap failed}"
           fi
           exit "$rc"
       - name: Build Android ARM64 preview APK
@@ -108,7 +107,8 @@ jobs:
           flutter build apk --debug --target-platform android-arm64 2>&1 | tee /tmp/apk.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/apk.log | while IFS= read -r l; do echo "::error title=android-apk::$l"; done
+            summary="$(tail -n 30 /tmp/apk.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=android-apk::${summary:-apk build failed}"
           fi
           exit "$rc"
       - name: Build Android ARM64 preview AAB
@@ -118,7 +118,8 @@ jobs:
           flutter build appbundle --release --target-platform android-arm64 2>&1 | tee /tmp/aab.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/aab.log | while IFS= read -r l; do echo "::error title=android-aab::$l"; done
+            summary="$(tail -n 30 /tmp/aab.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=android-aab::${summary:-aab build failed}"
           fi
           exit "$rc"
       - name: Generate artifact SHA-256 checksums
@@ -126,6 +127,7 @@ jobs:
           sha256sum build/app/outputs/flutter-apk/app-debug.apk > build/android-preview.sha256
           sha256sum build/app/outputs/bundle/release/app-release.aab >> build/android-preview.sha256
           cat build/android-preview.sha256
+          echo "::notice title=android-sha256::$(tr '\n' ' ' < build/android-preview.sha256)"
       - uses: actions/upload-artifact@v4
         with:
           name: liltorch-flutter-android-preview
@@ -160,13 +162,25 @@ jobs:
           bash tool/bootstrap.sh ios 2>&1 | tee /tmp/ios_boot.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            tail -n 30 /tmp/ios_boot.log | while IFS= read -r l; do echo "::error title=ios-bootstrap::$l"; done
+            summary="$(tail -n 30 /tmp/ios_boot.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=ios-bootstrap::${summary:-ios bootstrap failed}"
           else
             ls -la packages/liltorch_native/ios/Frameworks/llama.xcframework/ | head -n 20
             for slice in packages/liltorch_native/ios/Frameworks/llama.xcframework/*/llama.framework/llama; do
               [ -f "$slice" ] || continue
-              echo "::notice title=xcframework::$slice -> $(lipo -info "$slice" 2>&1)"
-              echo "::notice title=xcframework-syms::$(nm -gU "$slice" 2>/dev/null | grep -c 'llama_sampler_init_' || true) sampler_init symbols, $(nm -gU "$slice" 2>/dev/null | grep -c 'llama_batch_ext' || true) batch_ext symbols"
+              info="$(lipo -info "$slice" 2>&1)"
+              syms="$(nm -gU "$slice" 2>/dev/null | grep -E '_llama_sampler_init_(temp|greedy|dist)$' | tr '\n' ' ')"
+              missing=""
+              for req in _llama_sampler_init_temp _llama_sampler_init_greedy _llama_sampler_init_dist; do
+                if ! nm -gU "$slice" 2>/dev/null | grep -q "${req}$"; then
+                  missing="${missing} ${req}"
+                fi
+              done
+              echo "::notice title=xcframework::$slice | $info | matched=[$syms]"
+              if [ -n "$missing" ]; then
+                echo "::error title=missing-llama-syms::$slice missing:$missing"
+                rc=1
+              fi
             done
           fi
           exit "$rc"
@@ -177,8 +191,10 @@ jobs:
           flutter build ios --simulator --debug 2>&1 | tee /tmp/ios_sim.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_sim.log | head -n 25 | while IFS= read -r l; do echo "::error title=ios-sim::$l"; done
-            tail -n 10 /tmp/ios_sim.log | while IFS= read -r l; do echo "::error title=ios-sim-tail::$l"; done
+            errs="$(grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_sim.log | head -n 30 | tr '\n' ' ' | cut -c1-3500)"
+            tailmsg="$(tail -n 15 /tmp/ios_sim.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=ios-sim::${errs:-no grep matches}"
+            echo "::error title=ios-sim-tail::${tailmsg}"
           fi
           exit "$rc"
       - name: Build unsigned iOS device bundle
@@ -188,8 +204,10 @@ jobs:
           flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios_rel.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_rel.log | head -n 25 | while IFS= read -r l; do echo "::error title=ios-release::$l"; done
-            tail -n 10 /tmp/ios_rel.log | while IFS= read -r l; do echo "::error title=ios-release-tail::$l"; done
+            errs="$(grep -E 'Error \(Xcode\)|Undefined symbol|fatal error|error:' /tmp/ios_rel.log | head -n 30 | tr '\n' ' ' | cut -c1-3500)"
+            tailmsg="$(tail -n 15 /tmp/ios_rel.log | tr '\n' ' ' | cut -c1-3500)"
+            echo "::error title=ios-release::${errs:-no grep matches}"
+            echo "::error title=ios-release-tail::${tailmsg}"
           fi
           exit "$rc"
       - name: Archive unsigned Runner.app and generate SHA-256
@@ -197,6 +215,7 @@ jobs:
           ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/LilTorch-iOS-unsigned.zip
           shasum -a 256 build/LilTorch-iOS-unsigned.zip > build/ios-preview.sha256
           cat build/ios-preview.sha256
+          echo "::notice title=ios-sha256::$(tr '\n' ' ' < build/ios-preview.sha256)"
       - uses: actions/upload-artifact@v4
         with:
           name: liltorch-flutter-ios-unsigned

@@ -58,6 +58,26 @@ bool decode(const llama_token *tokens, int count, bool output) {
     g_stats.context_used = position;
     return true;
 }
+bool lt_abort_cb(void *) {
+    return g_cancel.load(std::memory_order_relaxed);
+}
+
+void reset_session(bool clear_cancel) {
+    if (sampler) llama_sampler_free(sampler);
+    if (batch) llama_batch_ext_free(batch);
+    if (ctx) llama_free(ctx);
+    sampler = nullptr;
+    batch = nullptr;
+    ctx = nullptr;
+    remaining = 0;
+    position = 0;
+    pending = LLAMA_TOKEN_NULL;
+    piece.clear();
+    if (clear_cancel) {
+        g_cancel.store(false, std::memory_order_relaxed);
+    }
+    g_stats.context_used = 0;
+}
 } // namespace
 
 extern "C" const char *lt_error() {
@@ -74,7 +94,7 @@ extern "C" void lt_get_stats(lt_stats *out) {
 }
 
 extern "C" int lt_configure(int context_length, int threads, float temperature, float top_p) {
-    if (context_length < 512) context_length = 512;
+    if (context_length < 128) context_length = 128;
     if (context_length > 4096) context_length = 4096;
     if (threads < 1) threads = 1;
     if (threads > 8) threads = 8;
@@ -91,22 +111,11 @@ extern "C" int lt_configure(int context_length, int threads, float temperature, 
 }
 
 extern "C" void lt_reset() {
-    if (sampler) llama_sampler_free(sampler);
-    if (batch) llama_batch_ext_free(batch);
-    if (ctx) llama_free(ctx);
-    sampler = nullptr;
-    batch = nullptr;
-    ctx = nullptr;
-    remaining = 0;
-    position = 0;
-    pending = LLAMA_TOKEN_NULL;
-    piece.clear();
-    g_cancel.store(false, std::memory_order_relaxed);
-    g_stats.context_used = 0;
+    reset_session(true);
 }
 
 extern "C" void lt_unload() {
-    lt_reset();
+    reset_session(true);
     if (model) llama_model_free(model);
     model = nullptr;
     g_stats = lt_stats{};
@@ -154,13 +163,15 @@ extern "C" int lt_load(const char *path, int gpu_layers) {
 
 extern "C" int lt_begin(const char *const *roles, const char *const *texts, int count, int max_tokens) {
     try {
-        lt_reset();
-        g_cancel.store(false, std::memory_order_relaxed);
+        reset_session(false);
         g_stats.prefill_ms = 0;
         g_stats.decode_ms = 0;
         g_stats.prompt_tokens = 0;
         g_stats.generated_tokens = 0;
 
+        if (g_cancel.load(std::memory_order_relaxed)) {
+            return 0;
+        }
         if (!model) return fail("Load a model before chatting.");
         if (count < 1 || count > 64 || max_tokens < 1 || max_tokens > 2048) {
             return fail("Invalid conversation or generation limit.");
@@ -191,14 +202,16 @@ extern "C" int lt_begin(const char *const *roles, const char *const *texts, int 
             return fail("Failed to tokenize prompt.");
         }
 
+        const int effective_batch = std::min(kBatch, g_context_limit);
         auto cp = llama_context_default_params();
         cp.n_ctx = static_cast<uint32_t>(g_context_limit);
-        cp.n_batch = kBatch;
-        cp.n_ubatch = kBatch;
+        cp.n_batch = static_cast<uint32_t>(effective_batch);
+        cp.n_ubatch = static_cast<uint32_t>(effective_batch);
         cp.n_threads = g_threads;
         cp.n_threads_batch = g_threads;
         ctx = llama_init_from_model(model, cp);
         if (!ctx) return fail("Could not create inference context.");
+        llama_set_abort_callback(ctx, lt_abort_cb, nullptr);
 
         batch = llama_batch_ext_init(ctx);
         if (!batch) {
@@ -224,14 +237,18 @@ extern "C" int lt_begin(const char *const *roles, const char *const *texts, int 
         }
 
         auto t_prefill = SteadyClock::now();
-        for (int i = 0; i < n; i += kBatch) {
+        for (int i = 0; i < n; i += effective_batch) {
             if (g_cancel.load(std::memory_order_relaxed)) {
-                lt_reset();
+                reset_session(false);
                 return 0;
             }
-            int size = std::min(kBatch, n - i);
+            int size = std::min(effective_batch, n - i);
             if (!decode(tokens.data() + i, size, i + size == n)) {
-                lt_reset();
+                if (g_cancel.load(std::memory_order_relaxed)) {
+                    reset_session(false);
+                    return 0;
+                }
+                reset_session(false);
                 return fail("Prompt evaluation failed.");
             }
         }
@@ -266,6 +283,10 @@ extern "C" int lt_next(const char **bytes) {
                 return 0;
             }
             if (pending != LLAMA_TOKEN_NULL && !decode(&pending, 1, true)) {
+                if (g_cancel.load(std::memory_order_relaxed)) {
+                    remaining = 0;
+                    return 0;
+                }
                 lt_reset();
                 return fail("Token decode failed.");
             }

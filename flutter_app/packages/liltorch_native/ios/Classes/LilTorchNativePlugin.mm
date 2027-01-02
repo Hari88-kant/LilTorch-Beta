@@ -141,7 +141,15 @@ static NSString *LTHwMachine(void) {
                     rc = lt_load_ex(path.fileSystemRepresentation, metal ? 99 : 0, useMmap);
                     if (!rc) {
                         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-                        value = (metal && dev) ? [NSString stringWithFormat:@"Metal requested (%@)", dev.name] : @"CPU (Apple ARM64)";
+                        if (metal && dev) {
+#if TARGET_OS_SIMULATOR
+                            value = [NSString stringWithFormat:@"Metal requested (simulator host-backed: %@)", dev.name];
+#else
+                            value = [NSString stringWithFormat:@"Metal requested (%@)", dev.name];
+#endif
+                        } else {
+                            value = @"CPU (Apple ARM64)";
+                        }
                     }
                 }
             } else if ([call.method isEqualToString:@"configure"]) {
@@ -256,6 +264,11 @@ static NSString *LTHwMachine(void) {
         @"hexagonFastRpcPresent": @NO,
         @"aneSupported": @NO,
         @"batteryTempAvailable": @NO,
+#if TARGET_OS_SIMULATOR
+        @"isSimulator": @YES,
+#else
+        @"isSimulator": @NO,
+#endif
         @"ocrAvailable": @YES,
         @"pdfTextAvailable": @YES
     };
@@ -410,24 +423,35 @@ static NSString *LTHwMachine(void) {
         [fm createDirectoryAtPath:destDir withIntermediateDirectories:YES attributes:nil error:nil];
 
         NSMutableArray *out = [NSMutableArray array];
+        NSString *canonicalDir = [[destDir stringByStandardizingPath] stringByAppendingString:@"/"];
+        NSString *lastError = nil;
         for (NSURL *url in urls) {
             BOOL scoped = [url startAccessingSecurityScopedResource];
             @try {
                 NSString *safeName = LTSanitizeFilename(url.lastPathComponent);
                 NSString *ext = safeName.pathExtension.lowercaseString ?: @"";
-                if (allowed.count > 0 && ![allowed containsObject:ext]) continue;
+                if (allowed.count > 0 && ![allowed containsObject:ext]) {
+                    lastError = [NSString stringWithFormat:@"Unsupported file extension: .%@", ext];
+                    continue;
+                }
                 NSString *unique = [[NSUUID UUID].UUIDString substringToIndex:8];
                 NSString *destPath = [destDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@_%@", unique, safeName]];
+                if (![[destPath stringByStandardizingPath] hasPrefix:canonicalDir]) {
+                    lastError = @"Rejected unsafe filename from document provider.";
+                    continue;
+                }
                 NSURL *destUrl = [NSURL fileURLWithPath:destPath];
 
                 NSNumber *fSize = nil;
                 [url getResourceValue:&fSize forKey:NSURLFileSizeKey error:nil];
                 if (fSize && fSize.longLongValue > maxBytes) {
+                    lastError = [NSString stringWithFormat:@"File exceeds max size (%lld MB).", maxBytes / (1024LL * 1024LL)];
                     continue;
                 }
                 NSError *copyErr = nil;
                 [fm removeItemAtURL:destUrl error:nil];
                 if (![fm copyItemAtURL:url toURL:destUrl error:&copyErr] || copyErr) {
+                    lastError = copyErr.localizedDescription ?: @"Could not copy selected file.";
                     continue;
                 }
                 NSDictionary *attrs = [fm attributesOfItemAtPath:destPath error:nil];
@@ -441,7 +465,13 @@ static NSString *LTHwMachine(void) {
                 if (scoped) [url stopAccessingSecurityScopedResource];
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ cb(out); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (out.count == 0 && lastError != nil) {
+                cb([FlutterError errorWithCode:@"import_error" message:lastError details:nil]);
+            } else {
+                cb(out);
+            }
+        });
     });
 }
 
@@ -516,6 +546,10 @@ static NSString *LTHwMachine(void) {
     NSInputStream *stream = [NSInputStream inputStreamWithFileAtPath:path];
     if (!stream) return nil;
     [stream open];
+    if (stream.streamStatus == NSStreamStatusError || stream.streamError != nil) {
+        [stream close];
+        return nil;
+    }
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     uint8_t buf[65536];
@@ -527,6 +561,10 @@ static NSString *LTHwMachine(void) {
         }
         if (n == 0) break;
         CC_SHA256_Update(&ctx, buf, (CC_LONG)n);
+    }
+    if (stream.streamStatus == NSStreamStatusError || stream.streamError != nil) {
+        [stream close];
+        return nil;
     }
     [stream close];
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
