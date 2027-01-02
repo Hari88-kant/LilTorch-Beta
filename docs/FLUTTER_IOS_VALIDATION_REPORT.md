@@ -1,7 +1,7 @@
 # LilTorch Flutter & iOS Validation Report
 
 **Branch:** `plan/flutter-ios-migration` (Draft PR [#1](https://github.com/Hari88-kant/LilTorch-Beta/pull/1))
-**Verified Green Baseline Commit (`ios-preview` + `android-preview`):** `f012c154ec940388a8244951b96425333ba698c0` (run `52331942046`)
+**Verified Green Baseline Commit (all workflows & jobs):** `5e947ab5a6046cc21141eeee714dfd64ca6b5f32` (runs `53233238334` + `53233238261`)
 **Preserved `main` Baseline:** `037957d6e39fcb36c1de0bcd337d88f6b6d5817f` (`v0.3.1-alpha`, untouched)
 **Date:** 2027-01-02
 
@@ -15,8 +15,9 @@
 | `flutter pub get` failed on `file_picker: 10.3.11` | `10.3.11` is **retracted** on pub.dev; versions `<= 10.3.10` are affected by **CVE-2026-38093** (CWE-22 path traversal via unsanitized Android `DISPLAY_NAME`) | Removed `file_picker` completely; implemented hardened native OS pickers inside `liltorch_native` (Android SAF `ACTION_OPEN_DOCUMENT` / Photo Picker with `sanitizeFilename` + canonical containment check; iOS `UIDocumentPickerViewController` + `PHPickerViewController`) | **FIXED & CI VERIFIED** |
 | Missing `dart:typed_data` / `copyWith` syntax / redundant imports | Dart analyzer errors in `document_intelligence.dart`, `gguf_inspector.dart`, `app_controller.dart`, and 2 info hints | Fixed imports and named-arg colons; added compact single-line `::error` CI annotations | **FIXED & CI VERIFIED** |
 | `macos-14` runner rejected | GitHub Actions retired `macos-14` on Nov 2, 2026 | Switched `ios-preview` to `macos-26` (Apple Silicon) + added `concurrency` group | **FIXED & CI VERIFIED** |
-| `ios-sim` linker errors (`_llama_sampler_init_{temp,greedy,dist}`) | `liltorch_native.podspec` lacked `preserve_paths`, SDK-conditional `FRAMEWORK_SEARCH_PATHS`, and explicit `OTHER_LDFLAGS = -framework llama` (verified `llama-sampler.cpp` is compiled into `libllama.a` and `-force_load`ed into `llama.framework` at `b13630`) | Updated `liltorch_native.podspec` (`1f96409` / `345aec8c`); added `lipo -info` + `nm -gU` verification | **FIXED & CI VERIFIED (`52331942046`)** |
-| `lt_configure` min context & abort cancellation | Context floor `512` blocked `128` benchmark sweep; `lt_cancel()` waited for batch decode completion; `computeSha256:` did not check `NSStreamStatusError` | Lowered context floor to `128`, added `llama_set_abort_callback` + clean cancel return on abort, added `streamError` check in `computeSha256:`, canonical path containment in iOS `documentPicker`, and honest `simulator host-backed` Metal label | **IMPLEMENTED (CI RE-VERIFIED ON PUSH)** |
+| `ios-sim` linker errors (`_llama_sampler_init_{temp,greedy,dist}`) | `liltorch_native.podspec` lacked `preserve_paths`, SDK-conditional `FRAMEWORK_SEARCH_PATHS`, and explicit `OTHER_LDFLAGS = -framework llama` (verified `llama-sampler.cpp` is compiled into `libllama.a` and `-force_load`ed into `llama.framework` at `b13630`) | Updated `liltorch_native.podspec` (`1f96409` / `345aec8c`); added per-arch `lipo -info` + `nm -gU` verification | **FIXED & CI VERIFIED (`52331942046`, `53233238334`)** |
+| CI `nm | grep -q` false failure (`20fe9874` / `53232032896`) | Under `bash` `set -o pipefail`, `grep -q` exiting early sent `SIGPIPE` (141) to `nm -gU` on the fat simulator binary despite all symbols being present | Replaced `nm | grep -q` with pure-bash `case` matching + explicit `arm64`/`x86_64` per-arch checks (`5e947ab5`) | **FIXED & CI VERIFIED (`53233238334`)** |
+| `lt_configure` min context & abort cancellation | Context floor `512` blocked `128` benchmark sweep; `lt_cancel()` waited for batch decode completion; `computeSha256:` did not check `NSStreamStatusError` | Lowered context floor to `128`, added `llama_set_abort_callback` + clean cancel return on abort, added `streamError` check in `computeSha256:`, canonical path containment in iOS `documentPicker`, and honest `simulator host-backed` Metal label (`20fe9874`) | **FIXED & CI VERIFIED (`53233238334`)** |
 
 ---
 
@@ -38,15 +39,22 @@
 
 | Workflow / Job | Commit | Run / Job ID | Result | Evidence / Notes |
 |---|---|---|---|---|
-| `LilTorch Android CI` (existing Kotlin app) | `f012c154` | `52331942015` | **PASS** | Static checks, JVM tests, signed Debug & Release APKs, `apksigner`; `main` and `latest-build` untouched |
-| `flutter-test` (`pub get`, `analyze`, `test`) | `f012c154` | `52331942046` / `164842127052` | **PASS** (1m03s) | `runtime_test.dart` + `core_services_test.dart` green |
-| `android-preview` (APK + AAB + SHA-256) | `f012c154` | `52331942046` / `164842126769` | **PASS** (7m22s) | Artifact `liltorch-flutter-android-preview` (ID `18065142931`, 67,617,201 bytes) |
-| `ios-preview` (`macos-26`: XCFramework + `ios-sim` + `--release --no-codesign` + archive) | `f012c154` | `52331942046` / `164842125350` | **PASS** (12m50s) | Artifact `liltorch-flutter-ios-unsigned` (ID `18438263700`, 11,626,905 bytes) — **unsigned, NOT directly installable on stock iPhones** |
+| `LilTorch Android CI` (existing Kotlin app) | `5e947ab5` | `53233238261` / `164850985612` | **PASS** (5m38s) | Static checks, JVM tests, signed Debug & Release APKs, `apksigner`; `main` and `latest-build` untouched |
+| `flutter-test` (`pub get`, `analyze`, `test`) | `5e947ab5` | `53233238334` / `164850989866` | **PASS** (58s) | Analyzes `integration_test/app_test.dart` & `benchmark_runner.dart`; runs `runtime_test.dart`, `core_services_test.dart`, `benchmark_runner_test.dart` |
+| `android-preview` (APK + AAB + SHA-256) | `5e947ab5` | `53233238334` / `164851354777` | **PASS** (9m07s) | Artifact `liltorch-flutter-android-preview` (ID `18438464138`, 69,044,194 bytes) — `app-debug.apk` SHA-256 `54e1da9ed9d809d491f95b691b046e96bb14fea2da9d10c3901a21156e06cc4a`, `app-release.aab` SHA-256 `c1840f9725dc37afd9b031e2ef427626292a23a6adf8fe8037d2d1b7d791f8fc` |
+| `ios-preview` (`macos-26`: XCFramework + `ios-sim` + `--release --no-codesign` + archive) | `5e947ab5` | `53233238334` / `164851354807` | **PASS** (11m46s) | Artifact `liltorch-flutter-ios-unsigned` (ID `18438909051`, 11,639,607 bytes), `LilTorch-iOS-unsigned.zip` SHA-256 `b4ae9293673139528fc9f1625966e2fa8b0f4a27a04612d0e4680387816424d8` — **unsigned, NOT directly installable on stock iPhones** |
+| `ios-preview` (earlier podspec fix verification) | `f012c154` | `52331942046` / `164842125350` | **PASS** (12m50s) | Artifact `liltorch-flutter-ios-unsigned` (ID `18438263700`, 11,626,905 bytes) |
 | `ios-preview` (prior pre-fix run) | `9311d8e2` | `52325295092` / `161830737424` | **FAIL** | `Undefined symbol: _llama_sampler_init_{temp,greedy,dist}` — resolved in `1f96409` / `345aec8c` |
 
-### Verified `llama.xcframework` `lipo` & `nm` Diagnostics (`52331942046`)
-- `ios-arm64/llama.framework/llama`: `Non-fat file ... architecture: arm64` — `20 sampler_init symbols, 42 batch_ext symbols`
-- `ios-arm64_x86_64-simulator/llama.framework/llama`: `Architectures in the fat file ... are: x86_64 arm64` — `20 sampler_init symbols, 42 batch_ext symbols`
+### Verified `llama.xcframework` `lipo` & `nm` Diagnostics (`53233238334`)
+- `ios-arm64/llama.framework/llama` (`Non-fat file`, `arm64`):
+  - `0000000000261b30 T _llama_sampler_init_dist`
+  - `0000000000261ad8 T _llama_sampler_init_greedy`
+  - `0000000000262118 T _llama_sampler_init_temp`
+- `ios-arm64_x86_64-simulator/llama.framework/llama` (`fat file`, `x86_64 arm64`, verified per-arch via `nm -arch arm64` and `nm -arch x86_64`):
+  - `0000000000269194 T _llama_sampler_init_dist`
+  - `000000000026913c T _llama_sampler_init_greedy`
+  - `000000000026977c T _llama_sampler_init_temp`
 
 ---
 
