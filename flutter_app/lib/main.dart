@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:liltorch_native/liltorch_native.dart';
 import 'app_controller.dart';
+import 'models/app_models.dart';
 import 'screens/chat_screen.dart';
 import 'screens/metrics_screen.dart';
 import 'screens/models_screen.dart';
